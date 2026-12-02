@@ -3,13 +3,13 @@ package hansungwar;
 import java.awt.*;
 import javax.swing.*;
 import javax.swing.border.LineBorder;
-import java.util.ArrayList;
+import java.util.List;
 
 public class GamePanel extends JPanel {
-	
-	// 유닛을 관리할 배열
-	private final ArrayList<Unit> player1Units = new ArrayList<>();
-	private final ArrayList<Unit> player2Units = new ArrayList<>();
+
+    private final GameLogic gameLogic = new GameLogic();
+    private final JButton spawnButton = new JButton("1");
+    private int playerId;
 	
 
     public GamePanel() {
@@ -23,84 +23,53 @@ public class GamePanel extends JPanel {
         add(panel);
         panel.setLayout(null);
         
-        JButton btnNewButton_1 = new JButton("1");
-        btnNewButton_1.setBounds(33, 27, 82, 75);
-        panel.add(btnNewButton_1);
-        btnNewButton_1.addActionListener(e -> {
-        	Unit unit = new Unit();
-            unit.x = 50;
-            unit.y = 425;
-            player1Units.add(unit);
+        spawnButton.setBounds(33, 27, 82, 75);
+        spawnButton.setEnabled(false);
+        panel.add(spawnButton);
+        spawnButton.addActionListener(e -> {
+            gameLogic.spawn(playerId);
             repaint();
         });
         
         JButton btnNewButton_2 = new JButton("2");
         btnNewButton_2.setBounds(148, 27, 82, 75);
         panel.add(btnNewButton_2);
-        btnNewButton_2.addActionListener(e -> {
-        	Unit unit = new Unit();
-            unit.x = 810;
-            unit.y = 425;
-            player2Units.add(unit);
-            repaint();
-        });
+        btnNewButton_2.setEnabled(false);
         
         JButton btnNewButton_3 = new JButton("3");
         btnNewButton_3.setBounds(266, 27, 82, 75);
         panel.add(btnNewButton_3);
+        btnNewButton_3.setEnabled(false);
         
         JButton btnNewButton_4 = new JButton("4");
         btnNewButton_4.setBounds(390, 27, 82, 75);
         panel.add(btnNewButton_4);
+        btnNewButton_4.setEnabled(false);
         
         JButton btnNewButton_5 = new JButton("5");
         btnNewButton_5.setBounds(510, 27, 82, 75);
         panel.add(btnNewButton_5);
+        btnNewButton_5.setEnabled(false);
         
-        // 10밀리초마다 호출
         Timer timer = new Timer(10, e -> {
-            // 1. 아무도 움직이기 전에 양쪽 모두 이동 여부를 결정
-            ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, 1);
-            ArrayList<Unit> movers2 = findMovers(player2Units, player1Units, -1);
-
-            // 2. 이동하기로 한 유닛을 실제로 이동
-            for (Unit unit : movers1) {
-                unit.move(1);
-            }
-            for (Unit unit : movers2) {
-                unit.move(-1);
-            }
-
-            // 3. 이동 후 위치에서 양쪽 공격을 판정
-            long now = System.currentTimeMillis();
-            double[] damageToP2 = collectDamage(player1Units, player2Units, 1, now);
-            double[] damageToP1 = collectDamage(player2Units, player1Units, -1, now);
-
-            // 4. 양쪽 공격 판정이 끝났으니 체력에서 피해를 빼기
-            applyDamage(player1Units, damageToP1);
-            applyDamage(player2Units, damageToP2);
-
+            gameLogic.update();
             repaint();
         });
         timer.start();
     }
-    
-    // [임시] 밀리초 뒤에 유닛 목록에서 제거하는 함수
-    private void destroy(Unit target, int time) {
-    	Timer removeTimer = new Timer(time, e -> {
-            player1Units.remove(target);
-            player2Units.remove(target);
-            repaint();
-        });
-        removeTimer.setRepeats(false);
-        removeTimer.start();
+
+    void setPlayerId(int playerId) {
+        this.playerId = playerId;
+        spawnButton.setEnabled(playerId == 1 || playerId == 2);
     }
-    
+
     // 화면에 요소 그리기
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         
+        List<Unit> player1Units = gameLogic.getPlayer1Units();
+        List<Unit> player2Units = gameLogic.getPlayer2Units();
         int length1 = player1Units.size();
     	for(int i=0; i<length1; i++) {
     		Unit unit = player1Units.get(i);
@@ -118,79 +87,7 @@ public class GamePanel extends JPanel {
     	}
     }
     
-    private int findTargetIndex(Unit unit, ArrayList<Unit> enemies, int direction) {
-        int targetIndex = -1;
-        double closestDistance = Double.POSITIVE_INFINITY;
-
-        for (int i = 0; i < enemies.size(); i++) {
-            Unit enemy = enemies.get(i);
-
-            if (enemy.state == Unit.State.DIE) {
-                continue;
-            }
-
-            double distance = (enemy.center() - unit.center()) * direction;
-
-            if (distance >= 0 && distance <= unit.attackRange
-                    && distance < closestDistance) {
-                closestDistance = distance;
-                targetIndex = i;
-            }
-        }
-
-        return targetIndex;
-    }
-    
-    private ArrayList<Unit> findMovers(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction) {
-    	ArrayList<Unit> movers = new ArrayList<>();
-
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		if (findTargetIndex(unit, enemies, direction) == -1) {
-    			movers.add(unit);
-    		}
-    	}
-	
-    	return movers;
-    }
-    
-    private double[] collectDamage(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction, long now) {
-    	double[] damage = new double[enemies.size()];
-
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		int targetIndex = findTargetIndex(unit, enemies, direction);
-
-    		if (targetIndex != -1 && unit.tryAttack(now)) {
-    			damage[targetIndex] += unit.attackPower;
-    		}
-    	}
-
-    	return damage;
-    }
-    
-    private void applyDamage(ArrayList<Unit> units, double[] damage) {
-        for (int i = 0; i < units.size(); i++) {
-            if (damage[i] == 0) {
-                continue;
-            }
-
-            Unit unit = units.get(i);
-            unit.takeDamage(damage[i]);
-
-            if (unit.state == Unit.State.DIE) {
-                destroy(unit, 2000);
-            }
-        }
-    }
-    
-    private void drawHealthBar(Graphics g, Unit unit) {;
+    private void drawHealthBar(Graphics g, Unit unit) {
         int width = 35;
         int x = (int) (unit.center() - width / 2.0);
         int y = (int) unit.y - 10;
