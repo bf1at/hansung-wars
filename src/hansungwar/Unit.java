@@ -9,6 +9,7 @@ public class Unit {
 	}
 	
 	State state;
+	long removeAtMs;
 	
 	double hp = 100.0;
 	double moveSpeed = 1.0;

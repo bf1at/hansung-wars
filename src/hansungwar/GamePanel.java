@@ -5,17 +5,16 @@ import java.net.URL;
 import javax.swing.*;
 import javax.swing.border.LineBorder;
 import java.util.ArrayList;
-import java.util.Map;
-import java.util.IdentityHashMap;
+import java.util.List;
+
 
 public class GamePanel extends JPanel {
 	
-	// 유닛을 관리할 배열
-	private final ArrayList<Unit> player1Units = new ArrayList<>();
-	private final ArrayList<Unit> player2Units = new ArrayList<>();
-
-    // 순수 UI 상태: 생성 버튼별로 어떤 캐릭터 스프라이트를 쓸지 저장
-    private final Map<Unit, String> unitVisuals = new IdentityHashMap<>();
+	private JButton btnSangsang;
+    private int playerId;
+    private final GameLogic gameLogic = new GameLogic();
+    private final List<Unit> player1Units = gameLogic.getPlayer1Units();
+    private final List<Unit> player2Units = gameLogic.getPlayer2Units();
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
 
     // UI 버튼 배치 (기존 UI 버전 설정)
@@ -59,7 +58,7 @@ public class GamePanel extends JPanel {
         panel.add(btnWallet);
 
         // 2. 상상부기 버튼
-        JButton btnSangsang = createImageButton(
+        btnSangsang = createImageButton(
                 "Sangsangbugi",
                 248, BUTTON_Y, BUTTON_SIZE
         );
@@ -92,73 +91,24 @@ public class GamePanel extends JPanel {
         btnPause.setToolTipText("일시정지 / 메뉴 (추후 구현)");
         add(btnPause);
 
-        // -------------------------
-        // 버튼 클릭 테스트
-        // -------------------------
-
-        // 지갑 버튼은 유닛 생성 버튼이 아님.
-        // 실제 재화 시스템과 연결 시 비용 차감 + 초당 수입 증가 처리 예정.
-        btnWallet.setToolTipText("지갑 강화: 자동 재화 수입 증가 (시스템 연동 예정)");
-
-        // 상상부기 버튼: 임시로 빨간 유닛 생성
-        btnSangsang.addActionListener(e -> {
-            Unit unit = new Unit();
-            unit.x = 810;
-            unit.y = 425;
-            player2Units.add(unit);
-            unitVisuals.put(unit, "Sangsangbugi");
-            repaint();
-        });
-
-        // 나머지는 UI 테스트용 파란 유닛 생성
-        btnCat.addActionListener(e -> spawnTestUnit("Hansungnyangi"));
-        btnFrog.addActionListener(e -> spawnTestUnit("Sangjji"));
-        btnChicken.addActionListener(e -> spawnTestUnit("Kokko_Kkukkuk"));
-
-        // 비활성화 이미지 확인용
-        // 원하는 버튼에 아래 코드를 적용해서 테스트
-        // btnFrog.setEnabled(false);
-
-        // 최신 게임 로직: 이동, 공격, 체력 처리는 아래 코드 그대로 사용
-        // 10밀리초마다 호출
+        btnWallet.setEnabled(false);
+        btnCat.setEnabled(false);
+        btnFrog.setEnabled(false);
+        btnChicken.setEnabled(false);
+        btnSangsang.setEnabled(false);
+        btnSangsang.addActionListener(e -> gameLogic.spawn(playerId));
         Timer timer = new Timer(10, e -> {
-            // 1. 아무도 움직이기 전에 양쪽 모두 이동 여부를 결정
-            ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, 1);
-            ArrayList<Unit> movers2 = findMovers(player2Units, player1Units, -1);
-
-            // 2. 이동하기로 한 유닛을 실제로 이동
-            for (Unit unit : movers1) {
-                unit.move(1);
-            }
-            for (Unit unit : movers2) {
-                unit.move(-1);
-            }
-
-            // 3. 이동 후 위치에서 양쪽 공격을 판정
-            long now = System.currentTimeMillis();
-            double[] damageToP2 = collectDamage(player1Units, player2Units, 1, now);
-            double[] damageToP1 = collectDamage(player2Units, player1Units, -1, now);
-
-            // 4. 양쪽 공격 판정이 끝났으니 체력에서 피해를 빼기
-            applyDamage(player1Units, damageToP1);
-            applyDamage(player2Units, damageToP2);
-
+            gameLogic.update();
             repaint();
         });
         timer.start();
     }
-    
-    // 테스트용 유닛 생성
-    private void spawnTestUnit(String visualId) {
 
-        Unit unit = new Unit();
-        unit.x = 50;
-        unit.y = 425;
-
-        player1Units.add(unit);
-        unitVisuals.put(unit, visualId);
-        repaint();
+    void setPlayerId(int playerId) {
+        this.playerId = playerId;
+        btnSangsang.setEnabled(playerId == 1 || playerId == 2);
     }
+
 
     // 이미지 버튼 생성
     private JButton createImageButton(
@@ -259,19 +209,6 @@ public class GamePanel extends JPanel {
         return button;
     }
 
-    // [임시] 밀리초 뒤에 유닛 목록에서 제거하는 함수
-    private void destroy(Unit target, int time) {
-    	Timer removeTimer = new Timer(time, e -> {
-            player1Units.remove(target);
-            player2Units.remove(target);
-            unitVisuals.remove(target);
-            spriteRenderer.forget(target);
-            repaint();
-        });
-        removeTimer.setRepeats(false);
-        removeTimer.start();
-    }
-    
     // 화면에 요소 그리기
     @Override
     protected void paintComponent(Graphics g) {
@@ -301,7 +238,7 @@ public class GamePanel extends JPanel {
 
     // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
     private void drawActor(Graphics2D g, Unit unit, Color fallbackColor, long nowMs) {
-        String character = unitVisuals.get(unit);
+        String character = fallbackColor == Color.BLUE ? "Hansungnyangi" : "Sangsangbugi";
         boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs);
         if (!spriteVisible) {
             // 자산이 없거나 서버가 만든 미지정 유닛은 기존 테스트 사각형 유지
@@ -314,78 +251,6 @@ public class GamePanel extends JPanel {
         drawHealthBar(g, unit, visualHeight);
     }
 
-    private int findTargetIndex(Unit unit, ArrayList<Unit> enemies, int direction) {
-        int targetIndex = -1;
-        double closestDistance = Double.POSITIVE_INFINITY;
-
-        for (int i = 0; i < enemies.size(); i++) {
-            Unit enemy = enemies.get(i);
-
-            if (enemy.state == Unit.State.DIE) {
-                continue;
-            }
-
-            double distance = (enemy.center() - unit.center()) * direction;
-
-            if (distance >= 0 && distance <= unit.attackRange
-                    && distance < closestDistance) {
-                closestDistance = distance;
-                targetIndex = i;
-            }
-        }
-
-        return targetIndex;
-    }
-    
-    private ArrayList<Unit> findMovers(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction) {
-    	ArrayList<Unit> movers = new ArrayList<>();
-
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		if (findTargetIndex(unit, enemies, direction) == -1) {
-    			movers.add(unit);
-    		}
-    	}
-	
-    	return movers;
-    }
-    
-    private double[] collectDamage(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction, long now) {
-    	double[] damage = new double[enemies.size()];
-
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		int targetIndex = findTargetIndex(unit, enemies, direction);
-
-    		if (targetIndex != -1 && unit.tryAttack(now)) {
-    			damage[targetIndex] += unit.attackPower;
-    		}
-    	}
-
-    	return damage;
-    }
-    
-    private void applyDamage(ArrayList<Unit> units, double[] damage) {
-        for (int i = 0; i < units.size(); i++) {
-            if (damage[i] == 0) {
-                continue;
-            }
-
-            Unit unit = units.get(i);
-            unit.takeDamage(damage[i]);
-
-            if (unit.state == Unit.State.DIE) {
-                destroy(unit, 2000);
-            }
-        }
-    }
-    
     // 화면용 이미지. 성 스프라이트가 없으면 기본 도형으로 대신 표시
     private Image loadSceneImage(String fileName) {
         URL url = getClass().getResource("/hansungwar/images/" + fileName);
