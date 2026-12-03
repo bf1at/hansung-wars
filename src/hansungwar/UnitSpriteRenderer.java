@@ -1,0 +1,141 @@
+package hansungwar;
+
+import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.net.URL;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import javax.imageio.ImageIO;
+
+/**
+ * UI-only sprite player. Reads Unit.State; never modifies Unit or combat logic.
+ * Sprite sheets: 4 columns, 2 rows (8 frames); Hansungnyangi ATTACK 4x3 (12 frames).
+ */
+public final class UnitSpriteRenderer {
+    private static final long FRAME_MS = 125L; // 8 FPS
+    private final Map<String, EnumMap<Unit.State, Sheet>> sprites = new HashMap<>();
+    private final IdentityHashMap<Unit, Track> tracks = new IdentityHashMap<>();
+
+    public UnitSpriteRenderer() {
+        register("Sangsangbugi", "IDLE", 4, 2);
+        register("Sangsangbugi", "MOVE", 4, 2);
+        register("Sangsangbugi", "ATTACK", 4, 2);
+        register("Sangsangbugi", "DIE", 4, 2);
+        register("Hansungnyangi", "IDLE", 4, 2);
+        register("Hansungnyangi", "MOVE", 4, 2);
+        register("Hansungnyangi", "ATTACK", 4, 3);
+        register("Hansungnyangi", "DIE", 4, 2);
+        register("Sangjji", "IDLE", 4, 2);
+        register("Sangjji", "MOVE", 4, 2);
+        register("Sangjji", "ATTACK", 4, 2);
+        register("Sangjji", "DIE", 4, 2);
+        register("Kokko_Kkukkuk", "IDLE", 4, 2);
+        register("Kokko_Kkukkuk", "MOVE", 4, 2);
+        // Missing animations deliberately use an existing sprite as a placeholder.
+    }
+
+    private void register(String character, String stateName, int cols, int rows) {
+        String path = "/hansungwar/sprites/" + character + "_" + stateName + ".png";
+        URL url = getClass().getResource(path);
+        if (url == null) {
+            System.err.println("Missing optional sprite: " + path);
+            return;
+        }
+        try {
+            BufferedImage image = ImageIO.read(url);
+            if (image == null || image.getWidth() % cols != 0 || image.getHeight() % rows != 0) {
+                System.err.println("Invalid sprite sheet dimensions: " + path);
+                return;
+            }
+            sprites.computeIfAbsent(character, k -> new EnumMap<>(Unit.State.class))
+                   .put(Unit.State.valueOf(stateName), new Sheet(image, cols, rows));
+        } catch (IOException ex) {
+            System.err.println("Cannot read sprite: " + path + " (" + ex.getMessage() + ")");
+        }
+    }
+
+    /** Draws animation fitted to a rectangle whose bottom touches the unit's feet. */
+    public boolean draw(Graphics2D g, Unit unit, String character, long nowMs) {
+        EnumMap<Unit.State, Sheet> versions = sprites.get(character);
+        if (versions == null) return false;
+
+        Unit.State state = unit.state == null ? Unit.State.IDLE : unit.state;
+        Sheet sheet = versions.get(state);
+        if (sheet == null) sheet = versions.get(Unit.State.IDLE);
+        if (sheet == null) sheet = versions.get(Unit.State.MOVE);
+        if (sheet == null) return false;
+
+        Track track = tracks.get(unit);
+        if (track == null) {
+            track = new Track(state, nowMs, unit.lastAttackTimeMs);
+            tracks.put(unit, track);
+        }
+        // A new ATTACK is detected even if Unit.state remains ATTACK between hits.
+        boolean newAttack = state == Unit.State.ATTACK
+                && unit.lastAttackTimeMs != track.lastAttackTimeMs;
+        if (track.previousState != state || newAttack) {
+            track.previousState = state;
+            track.startTimeMs = (state == Unit.State.ATTACK && unit.lastAttackTimeMs > 0)
+                    ? unit.lastAttackTimeMs : nowMs;
+        }
+        track.lastAttackTimeMs = unit.lastAttackTimeMs;
+
+        long elapsed = Math.max(0L, nowMs - track.startTimeMs);
+        int index = (int) Math.min(Integer.MAX_VALUE, elapsed / FRAME_MS);
+        if (state == Unit.State.IDLE || state == Unit.State.MOVE) {
+            index %= sheet.count(); // continuously repeat
+        } else {
+            index = Math.min(index, sheet.count() - 1); // ATTACK / DIE: play once, hold last
+        }
+
+        int frameW = sheet.image.getWidth() / sheet.cols;
+        int frameH = sheet.image.getHeight() / sheet.rows;
+        int srcX = (index % sheet.cols) * frameW;
+        int srcY = (index / sheet.cols) * frameH;
+
+        // Unit logical hitbox stays 40x40, only artwork is larger.
+        int drawW = displayHeight(character);
+        int drawH = displayHeight(character);
+        int destX = (int) Math.round(unit.center() - drawW / 2.0);
+        int destY = (int) Math.round(unit.y + unit.height - drawH);
+        g.drawImage(sheet.image, destX, destY, destX + drawW, destY + drawH,
+                srcX, srcY, srcX + frameW, srcY + frameH, null);
+        return true;
+    }
+
+    /** Visual sprite height; used by the UI health bar to sit above the artwork. */
+    public int displayHeight(String character) {
+        return "Kokko_Kkukkuk".equals(character) ? 80 : 68;
+    }
+
+    /** Avoid retaining removed units in the UI animation cache. */
+    public void forget(Unit unit) {
+        tracks.remove(unit);
+    }
+
+    private static final class Track {
+        Unit.State previousState;
+        long startTimeMs;
+        long lastAttackTimeMs;
+        Track(Unit.State state, long startMs, long lastAttack) {
+            previousState = state;
+            startTimeMs = startMs;
+            lastAttackTimeMs = lastAttack;
+        }
+    }
+
+    private static final class Sheet {
+        final BufferedImage image;
+        final int cols, rows;
+        Sheet(BufferedImage image, int cols, int rows) {
+            this.image = image;
+            this.cols = cols;
+            this.rows = rows;
+        }
+        int count() { return cols * rows; }
+    }
+}
