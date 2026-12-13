@@ -7,7 +7,8 @@ import java.io.IOException;
 import java.net.URL;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
@@ -18,7 +19,14 @@ import javax.imageio.ImageIO;
 public final class UnitSpriteRenderer {
     private static final long FRAME_MS = 125L; // 8 FPS
     private final Map<String, EnumMap<Unit.State, Sheet>> sprites = new HashMap<>();
-    private final IdentityHashMap<Unit, Track> tracks = new IdentityHashMap<>();
+    private final Map<Integer, Track> tracks = new HashMap<>();
+
+    void retainUnits(List<Unit> team1, List<Unit> team2) {
+        HashSet<Integer> ids = new HashSet<>();
+        for (Unit unit : team1) ids.add(unit.id);
+        for (Unit unit : team2) ids.add(unit.id);
+        tracks.keySet().retainAll(ids);
+    }
 
     public UnitSpriteRenderer() {
         register("Sangsangbugi", "IDLE", 4, 2);
@@ -69,10 +77,10 @@ public final class UnitSpriteRenderer {
         if (sheet == null) sheet = versions.get(Unit.State.MOVE);
         if (sheet == null) return false;
 
-        Track track = tracks.get(unit);
+        Track track = tracks.get(unit.id);
         if (track == null) {
             track = new Track(state, nowMs, unit.lastAttackTimeMs);
-            tracks.put(unit, track);
+            tracks.put(unit.id, track);
         }
         // A new ATTACK is detected even if Unit.state remains ATTACK between hits.
         boolean newAttack = state == Unit.State.ATTACK

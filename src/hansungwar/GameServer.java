@@ -2,14 +2,20 @@ package hansungwar;
 
 import java.io.*;
 import java.net.*;
-import java.util.ArrayList;
+import java.util.Vector;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
 public class GameServer extends JFrame {
+	private GameLogic gameLogic = new GameLogic();
     static final String HOST = "localhost";
     static final int PORT = 1557;
     private final JTextArea log = new JTextArea();
+
+    private ServerSocket socket;
+    private Vector<UserService> userVec = new Vector<>();
 
     public GameServer() {
         super("Hansung War Server");
@@ -36,58 +42,143 @@ public class GameServer extends JFrame {
         panel.add(start);
         start.addActionListener(e -> {
             try {
-                ServerSocket server = new ServerSocket(PORT, 50, InetAddress.getByName(HOST));
+                socket = new ServerSocket(PORT, 50, InetAddress.getByName(HOST));
                 start.setEnabled(false);
                 start.setText("Game Server Running..");
                 append("접속 대기 중 (" + HOST + ":" + PORT + ")");
-                new Thread(() -> acceptClients(server)).start();
+                new AcceptServer().start();
+                Timer timer = new Timer(10, event -> {
+                    gameLogic.update();
+                    sendState();
+                });
+                timer.start();
             } catch (IOException ex) {
                 append("서버 시작 실패: " + ex.getMessage());
             }
         });
     }
 
-    private void acceptClients(ServerSocket server) {
-        ArrayList<Thread> players = new ArrayList<>();
-        try (ServerSocket listener = server) {
+    private void sendState() {
+        if (userVec.isEmpty()) {
+            return;
+        }
+        StringBuilder msg = new StringBuilder("/STATE");
+        appendUnits(msg, 1, gameLogic.getPlayer1Units());
+        appendUnits(msg, 2, gameLogic.getPlayer2Units());
+        WriteAll(msg.toString());
+    }
+
+    // 소속, x, y, 체력, 상태, 유닛 번호, 마지막 공격 시각
+    private void appendUnits(StringBuilder msg, int owner, List<Unit> units) {
+        for (Unit unit : units) {
+            msg.append(' ').append(owner).append(',').append(unit.x).append(',')
+               .append(unit.y).append(',').append(unit.hp).append(',').append(unit.state)
+               .append(',').append(unit.id).append(',').append(unit.lastAttackTimeMs);
+        }
+    }
+
+    private void WriteAll(String msg) {
+        synchronized (userVec) {
+            for (UserService user : userVec) {
+                // 전송이 느린 클라이언트에는 가장 최근 화면만 대기시킨다.
+                user.states.poll();
+                user.states.offer(msg);
+            }
+        }
+    }
+
+    // 새 클라이언트의 접속을 기다리는 스레드
+    class AcceptServer extends Thread {
+        @Override
+        public void run() {
             while (true) {
-                Socket client = listener.accept();
-                // 접속을 담당하는 스레드가 끝나면 그 자리는 다시 쓸 수 있다.
-                int index = 0;
-                while (index < players.size() && players.get(index).isAlive()) {
-                    index++;
+                try {
+                    Socket client = socket.accept();
+                    UserService user = new UserService(client);
+                    // 퇴장한 사람이 있으면 비어 있는 번호부터 배정한다.
+                    synchronized (userVec) {
+                        int index = 0;
+                        while (index < userVec.size() && userVec.get(index).playerId == index + 1) {
+                            index++;
+                        }
+                        user.playerId = index + 1;
+                        userVec.add(index, user);
+                    }
+                    user.start();
+                } catch (IOException e) {
+                    append("접속 대기 종료: " + e.getMessage());
+                    break;
                 }
-                int playerId = index + 1;
-                Thread connection = new Thread(() -> handleClient(client, playerId));
-                if (index == players.size()) {
-                    players.add(connection);
-                } else {
-                    players.set(index, connection);
-                }
-                connection.start();
             }
-        } catch (IOException e) {
-            append("접속 대기 종료: " + e.getMessage());
         }
     }
 
-    private void handleClient(Socket socket, int player) {
-        try (Socket client = socket) {
-            DataOutputStream out = new DataOutputStream(client.getOutputStream());
-            DataInputStream in = new DataInputStream(client.getInputStream());
-            out.writeUTF("/JOIN_OK " + player);
-            append("플레이어 " + player + " 접속");
-            while (!"/EXIT".equals(in.readUTF())) {
-                out.writeUTF("/ERROR");
-            }
-        } catch (EOFException e) {
-            // 클라이언트가 창을 닫으면 연결이 끝난다.
-        } catch (IOException e) {
-            append("연결 종료: " + e.getMessage());
-        }
-        append("플레이어 " + player + " 퇴장");
-    }
+    // 접속한 클라이언트 한 명과 통신하는 스레드
+    class UserService extends Thread {
+        private Socket clientSocket;
+        private int playerId;
+        private DataOutputStream dos;
+        private final ArrayBlockingQueue<String> states = new ArrayBlockingQueue<>(1);
 
+        public UserService(Socket clientSocket) {
+            this.clientSocket = clientSocket;
+        }
+
+        private void sendStates() {
+            try (Socket client = clientSocket) {
+                while (true) {
+                    String msg = states.take();
+                    // writeUTF 한 번에 보낼 수 있는 크기를 넘으면 나눠 보낸다.
+                    int start = 0;
+                    while (msg.length() - start > 60000) {
+                        dos.writeUTF("/MORE " + msg.substring(start, start + 60000));
+                        start += 60000;
+                    }
+                    dos.writeUTF(msg.substring(start));
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException e) {
+                // 소켓이 닫히면 수신 스레드에서도 퇴장 처리한다.
+            }
+        }
+
+        @Override
+        public void run() {
+            Thread sender = new Thread(this::sendStates);
+            try (Socket client = clientSocket) {
+                DataInputStream dis = new DataInputStream(client.getInputStream());
+                dos = new DataOutputStream(client.getOutputStream());
+                dos.writeUTF("/JOIN_OK " + playerId);
+                sender.start();
+                append("플레이어 " + playerId + " 접속");
+
+                while (true) {
+                    String msg = dis.readUTF();
+                    switch (msg) {
+                        case "/SPAWN 1":
+                            if (playerId == 1 || playerId == 2) {
+                                // 타이머와 같은 스레드에서 유닛 목록을 변경한다.
+                                SwingUtilities.invokeLater(() -> {
+                                    gameLogic.spawn(playerId);
+                                    append("플레이어 " + playerId + " 유닛 소환");
+                                });
+                            }
+                            break;
+
+                        case "/EXIT":
+                            return;
+                    }
+                }
+            } catch (IOException e) {
+                // 게임 창을 닫아도 readUTF()에서 예외가 발생한다.
+            } finally {
+                sender.interrupt();
+                userVec.remove(this);
+                append("플레이어 " + playerId + " 퇴장");
+            }
+        }
+    }
     private void append(String message) {
         SwingUtilities.invokeLater(() -> {
             log.append(message + "\n");

@@ -2,27 +2,95 @@ package hansungwar;
 
 import java.io.*;
 import java.net.Socket;
-import java.util.function.BiConsumer;
+import java.util.ArrayList;
+import javax.swing.*;
 
-class GameClient {
-    void connect(BiConsumer<Integer, String> showStatus) {
+// 수업 예제의 ListenNetwork처럼 서버 메시지를 기다리는 스레드
+class GameClient extends Thread {
+    private JFrame window;
+    private GamePanel panel;
+    private DataOutputStream dos;
+
+    public GameClient(JFrame window, GamePanel panel) {
+        this.window = window;
+        this.panel = panel;
+    }
+
+    @Override
+    public void run() {
         int playerId = 0;
         try (Socket socket = new Socket(GameServer.HOST, GameServer.PORT)) {
-            DataInputStream in = new DataInputStream(socket.getInputStream());
-            String reply = in.readUTF();
-            if (!reply.matches("/JOIN_OK [1-9][0-9]*")) {
-                showStatus.accept(0, "서버 응답 오류");
-                return;
-            }
-            playerId = Integer.parseInt(reply.substring("/JOIN_OK ".length()));
-            showStatus.accept(playerId, "플레이어 " + playerId);
+            DataInputStream dis = new DataInputStream(socket.getInputStream());
+            dos = new DataOutputStream(socket.getOutputStream());
+
             while (true) {
-                showStatus.accept(playerId, in.readUTF());
+                String msg = dis.readUTF();
+                if (msg.startsWith("/MORE ")) {
+                    StringBuilder parts = new StringBuilder();
+                    while (msg.startsWith("/MORE ")) {
+                        parts.append(msg.substring(6));
+                        msg = dis.readUTF();
+                    }
+                    msg = parts.append(msg).toString();
+                }
+                String[] args = msg.split(" ");
+                if (args[0].equals("/JOIN_OK") && args.length == 2) {
+                    playerId = Integer.parseInt(args[1]);
+                    showStatus(playerId, "플레이어 " + playerId);
+                } else if (args[0].equals("/STATE")) {
+                    receiveState(args);
+                } else {
+                    showStatus(playerId, msg);
+                }
             }
-        } catch (NumberFormatException e) {
-            showStatus.accept(0, "서버 응답 오류");
+        } catch (IllegalArgumentException e) {
+            showStatus(0, "서버 응답 오류");
         } catch (IOException e) {
-            showStatus.accept(0, playerId != 0 ? "서버 연결 종료" : "접속 실패 (서버를 먼저 시작하세요)");
+            if (playerId == 0) {
+                showStatus(0, "접속 실패 (서버를 먼저 시작하세요)");
+            } else {
+                showStatus(0, "서버 연결 종료");
+            }
+        }
+    }
+
+    private void receiveState(String[] args) {
+        ArrayList<Unit> team1 = new ArrayList<>();
+        ArrayList<Unit> team2 = new ArrayList<>();
+
+        for (int i = 1; i < args.length; i++) {
+            String[] data = args[i].split(",");
+            if (data.length != 7) {
+                throw new IllegalArgumentException("잘못된 유닛 정보");
+            }
+            Unit unit = new Unit();
+            unit.x = Double.parseDouble(data[1]);
+            unit.y = Double.parseDouble(data[2]);
+            unit.hp = Double.parseDouble(data[3]);
+            unit.state = Unit.State.valueOf(data[4]);
+            unit.id = Integer.parseInt(data[5]);
+            unit.lastAttackTimeMs = Long.parseLong(data[6]);
+            if (data[0].equals("1")) {
+                team1.add(unit);
+            } else if (data[0].equals("2")) {
+                team2.add(unit);
+            }
+        }
+        SwingUtilities.invokeLater(() -> panel.setUnits(team1, team2));
+    }
+
+    private void showStatus(int playerId, String message) {
+        SwingUtilities.invokeLater(() -> {
+            panel.setPlayerId(playerId);
+            window.setTitle("Hansung War - " + message);
+        });
+    }
+    
+    public void SendMessage(String msg) {
+        try {
+            dos.writeUTF(msg);
+        } catch (IOException e) {
+            e.printStackTrace();
         }
     }
 }

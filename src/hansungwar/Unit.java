@@ -1,6 +1,7 @@
 package hansungwar;
 
 public class Unit {
+    int id;
 	enum State {
 		IDLE,
 	    MOVE,

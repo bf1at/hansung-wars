@@ -14,12 +14,9 @@ public class Game {
                 GamePanel panel = new GamePanel();
                 window.setContentPane(panel);
                 window.setTitle("Hansung War - 서버 연결 중");
-                GameClient client = new GameClient();
-                new Thread(() -> client.connect((playerId, status) ->
-                        SwingUtilities.invokeLater(() -> {
-                            panel.setPlayerId(playerId);
-                            window.setTitle("Hansung War - " + status);
-                        }))).start();
+                GameClient client = new GameClient(window, panel);
+                panel.setClient(client);
+                client.start();
                 window.pack();
                 window.setLocationRelativeTo(null);
                 window.revalidate();

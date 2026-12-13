@@ -5,11 +5,13 @@ import java.util.Collections;
 import java.util.List;
 
 public class GameLogic {
+    private int nextUnitId = 1;
     private final ArrayList<Unit> player1Units = new ArrayList<>();
     private final ArrayList<Unit> player2Units = new ArrayList<>();
 
     public void spawn(int playerId) {
         Unit unit = new Unit();
+        unit.id = nextUnitId++;
         unit.y = 425;
 
         switch (playerId) {

@@ -10,11 +10,10 @@ import java.util.List;
 
 public class GamePanel extends JPanel {
 	
-	private JButton btnSangsang;
-    private int playerId;
-    private final GameLogic gameLogic = new GameLogic();
-    private final List<Unit> player1Units = gameLogic.getPlayer1Units();
-    private final List<Unit> player2Units = gameLogic.getPlayer2Units();
+    private JButton btnSangsang;
+    private GameClient client;
+    private List<Unit> player1Units = new ArrayList<>();
+    private List<Unit> player2Units = new ArrayList<>();
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
 
     // UI 버튼 배치 (기존 UI 버전 설정)
@@ -96,20 +95,23 @@ public class GamePanel extends JPanel {
         btnFrog.setEnabled(false);
         btnChicken.setEnabled(false);
         btnSangsang.setEnabled(false);
-        btnSangsang.addActionListener(e -> gameLogic.spawn(playerId));
-        Timer timer = new Timer(10, e -> {
-            gameLogic.update();
-            repaint();
-        });
-        timer.start();
+        btnSangsang.addActionListener(e -> client.SendMessage("/SPAWN 1"));
     }
 
     void setPlayerId(int playerId) {
-        this.playerId = playerId;
         btnSangsang.setEnabled(playerId == 1 || playerId == 2);
     }
 
+    void setClient(GameClient client) {
+        this.client = client;
+    }
 
+    void setUnits(List<Unit> team1, List<Unit> team2) {
+        player1Units = team1;
+        player2Units = team2;
+        spriteRenderer.retainUnits(team1, team2);
+        repaint();
+    }
     // 이미지 버튼 생성
     private JButton createImageButton(
             String name, int x, int y, int size) {
