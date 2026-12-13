@@ -1,6 +1,6 @@
 package hansungwar;
 
-public class Unit {
+public class Unit extends GameObject{
     int id;
 	enum State {
 		IDLE,
@@ -12,25 +12,17 @@ public class Unit {
 	State state;
 	long removeAtMs;
 	
-	double hp = 100.0;
 	double moveSpeed = 1.0;
 	double attackPower = 20.0;
 	double attackSpeed = 1.0;
 	long lastAttackTimeMs = 0; // 밀리초 단위
 	double attackRange = 40.0;
 	
-	double x;
-	double y;
-	double width = 40;
-	double height = 40;
-	
 	public Unit() {
+		hp = 100;
+		width = 40;
+		height = 40;
 		this.state = State.MOVE;
-	}
-	
-	// 중심 좌표
-	public double center() {
-		return x + width/2;
 	}
 	
 	public void move(int direction) {
@@ -51,12 +43,7 @@ public class Unit {
 	    return true;
 	}
 	
-	public void takeDamage(double damage) {
-		this.hp -= damage;
-		if(hp <= 0)
-			die();
-	}
-	
+	@Override
 	public void die() {
 		if(this.state != State.DIE)
 			this.state = State.DIE;

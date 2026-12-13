@@ -39,6 +39,10 @@ class GameClient extends Thread {
                     showStatus(playerId, "플레이어 " + playerId);
                 } else if (args[0].equals("/STATE")) {
                     receiveState(args);
+                } else if (args[0].equals("/GAME_OVER") && args.length == 2) {
+                    int winnerId = args[1].equals("DRAW") ? GameLogic.DRAW : Integer.parseInt(args[1]);
+                    int myId = playerId;
+                    SwingUtilities.invokeLater(() -> panel.onGameOver(myId, winnerId));
                 } else {
                     showStatus(playerId, msg);
                 }
@@ -58,7 +62,15 @@ class GameClient extends Thread {
         ArrayList<Unit> team1 = new ArrayList<>();
         ArrayList<Unit> team2 = new ArrayList<>();
 
-        for (int i = 1; i < args.length; i++) {
+        boolean hasBases = args.length > 1 && args[1].startsWith("BASE,");
+        String[] bases = hasBases ? args[1].split(",") : null;
+        if (hasBases && bases.length != 3) {
+            throw new IllegalArgumentException("잘못된 기지 정보");
+        }
+        double base1Hp = hasBases ? Double.parseDouble(bases[1]) : Base.MAX_HP;
+        double base2Hp = hasBases ? Double.parseDouble(bases[2]) : Base.MAX_HP;
+
+        for (int i = hasBases ? 2 : 1; i < args.length; i++) {
             String[] data = args[i].split(",");
             if (data.length != 7) {
                 throw new IllegalArgumentException("잘못된 유닛 정보");
@@ -76,7 +88,7 @@ class GameClient extends Thread {
                 team2.add(unit);
             }
         }
-        SwingUtilities.invokeLater(() -> panel.setUnits(team1, team2));
+        SwingUtilities.invokeLater(() -> panel.setState(team1, team2, base1Hp, base2Hp));
     }
 
     private void showStatus(int playerId, String message) {

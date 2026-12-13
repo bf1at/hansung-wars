@@ -16,6 +16,8 @@ public class GameServer extends JFrame {
 
     private ServerSocket socket;
     private Vector<UserService> userVec = new Vector<>();
+    private String finalState;
+    private String gameOverMessage;
 
     public GameServer() {
         super("Hansung War Server");
@@ -50,6 +52,10 @@ public class GameServer extends JFrame {
                 Timer timer = new Timer(10, event -> {
                     gameLogic.update();
                     sendState();
+                    if (gameLogic.getWinnerId() != 0) {
+                        ((Timer) event.getSource()).stop();
+                        append(gameOverMessage);
+                    }
                 });
                 timer.start();
             } catch (IOException ex) {
@@ -59,10 +65,11 @@ public class GameServer extends JFrame {
     }
 
     private void sendState() {
-        if (userVec.isEmpty()) {
+        if (userVec.isEmpty() && gameLogic.getWinnerId() == 0) {
             return;
         }
-        StringBuilder msg = new StringBuilder("/STATE");
+        StringBuilder msg = new StringBuilder("/STATE BASE,");
+        msg.append(gameLogic.player1Base.hp).append(',').append(gameLogic.player2Base.hp);
         appendUnits(msg, 1, gameLogic.getPlayer1Units());
         appendUnits(msg, 2, gameLogic.getPlayer2Units());
         WriteAll(msg.toString());
@@ -79,10 +86,18 @@ public class GameServer extends JFrame {
 
     private void WriteAll(String msg) {
         synchronized (userVec) {
+            if (gameLogic.getWinnerId() != 0) {
+                finalState = msg;
+                int winnerId = gameLogic.getWinnerId();
+                gameOverMessage = winnerId == GameLogic.DRAW ? "/GAME_OVER DRAW" : "/GAME_OVER " + winnerId;
+            }
             for (UserService user : userVec) {
                 // 전송이 느린 클라이언트에는 가장 최근 화면만 대기시킨다.
                 user.states.poll();
                 user.states.offer(msg);
+                if (gameOverMessage != null) {
+                    user.states.offer(gameOverMessage);
+                }
             }
         }
     }
@@ -103,6 +118,10 @@ public class GameServer extends JFrame {
                         }
                         user.playerId = index + 1;
                         userVec.add(index, user);
+                        if (gameOverMessage != null) {
+                            user.states.offer(finalState);
+                            user.states.offer(gameOverMessage);
+                        }
                     }
                     user.start();
                 } catch (IOException e) {
@@ -118,7 +137,8 @@ public class GameServer extends JFrame {
         private Socket clientSocket;
         private int playerId;
         private DataOutputStream dos;
-        private final ArrayBlockingQueue<String> states = new ArrayBlockingQueue<>(1);
+        // 마지막 화면과 승자 알림이 순서대로 들어갈 공간을 둔다.
+        private final ArrayBlockingQueue<String> states = new ArrayBlockingQueue<>(2);
 
         public UserService(Socket clientSocket) {
             this.clientSocket = clientSocket;
@@ -160,6 +180,7 @@ public class GameServer extends JFrame {
                             if (playerId == 1 || playerId == 2) {
                                 // 타이머와 같은 스레드에서 유닛 목록을 변경한다.
                                 SwingUtilities.invokeLater(() -> {
+                                    if (gameLogic.getWinnerId() != 0) return;
                                     gameLogic.spawn(playerId);
                                     append("플레이어 " + playerId + " 유닛 소환");
                                 });

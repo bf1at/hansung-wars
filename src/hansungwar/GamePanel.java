@@ -12,8 +12,11 @@ public class GamePanel extends JPanel {
 	
     private JButton btnSangsang;
     private GameClient client;
+    private int winnerId;
     private List<Unit> player1Units = new ArrayList<>();
     private List<Unit> player2Units = new ArrayList<>();
+    private double player1BaseHp = Base.MAX_HP;
+    private double player2BaseHp = Base.MAX_HP;
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
 
     // UI 버튼 배치 (기존 UI 버전 설정)
@@ -99,14 +102,23 @@ public class GamePanel extends JPanel {
     }
 
     void setPlayerId(int playerId) {
-        btnSangsang.setEnabled(playerId == 1 || playerId == 2);
+        btnSangsang.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
+    }
+
+    void onGameOver(int playerId, int winnerId) {
+        this.winnerId = winnerId;
+        btnSangsang.setEnabled(false);
+        repaint();
+        // 결과 화면과 메뉴 복귀를 여기에 연결한다. 3번 이상은 관전자다.
     }
 
     void setClient(GameClient client) {
         this.client = client;
     }
 
-    void setUnits(List<Unit> team1, List<Unit> team2) {
+    void setState(List<Unit> team1, List<Unit> team2, double base1Hp, double base2Hp) {
+        player1BaseHp = base1Hp;
+        player2BaseHp = base2Hp;
         player1Units = team1;
         player2Units = team2;
         spriteRenderer.retainUnits(team1, team2);
@@ -236,6 +248,14 @@ public class GamePanel extends JPanel {
         } finally {
             actorGraphics.dispose();
         }
+        if (winnerId == GameLogic.DRAW) {
+            g.setFont(new Font("Dialog", Font.BOLD, 48));
+            int x = (getWidth() - g.getFontMetrics().stringWidth("DRAW")) / 2;
+            g.setColor(new Color(7, 40, 77, 225));
+            g.fillRoundRect(getWidth() / 2 - 115, 190, 230, 84, 24, 24);
+            g.setColor(Color.WHITE);
+            g.drawString("DRAW", x, 250);
+        }
     }
 
     // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
@@ -310,9 +330,8 @@ public class GamePanel extends JPanel {
             placeholderBase(g, 777, 319, new Color(167, 105, 128), "미래관");
         }
 
-        // 성 체력바는 성 건물의 바로 위로 이동 (표시만; 실제 성 HP 미연동)
-        healthHud(g, 16, 220, new Color(49, 130, 217), "상상관");
-        healthHud(g, 707, 260, new Color(224, 101, 112), "미래관");
+        healthHud(g, 16, 220, new Color(49, 130, 217), "상상관", player1BaseHp);
+        healthHud(g, 707, 260, new Color(224, 101, 112), "미래관", player2BaseHp);
 
         // 좌상단 보유 재화 HUD (실제 재화 시스템 연결 전 임시 값)
         drawMoneyHud(g);
@@ -371,7 +390,7 @@ public class GamePanel extends JPanel {
         g.fillOval(x + w / 5, y - h / 2, w / 2, h * 2);
     }
 
-    private void healthHud(Graphics2D g, int x, int y, Color barColor, String label) {
+    private void healthHud(Graphics2D g, int x, int y, Color barColor, String label, double hp) {
         g.setColor(new Color(7, 40, 77, 215));
         g.fillRoundRect(x, y, 178, 45, 18, 18);
         g.setColor(Color.WHITE);
@@ -380,7 +399,8 @@ public class GamePanel extends JPanel {
         g.setColor(new Color(31, 62, 91));
         g.fillRoundRect(x + 11, y + 23, 156, 13, 12, 12);
         g.setColor(barColor);
-        g.fillRoundRect(x + 14, y + 26, 150, 7, 7, 7);
+        int remainingWidth = (int) (150 * hp / Base.MAX_HP);
+        g.fillRoundRect(x + 14, y + 26, remainingWidth, 7, 7, 7);
     }
 
     private void placeholderBase(Graphics2D g, int x, int y, Color main, String label) {

@@ -3,13 +3,24 @@ package hansungwar;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 public class GameLogic {
+    final Base player1Base = new Base(2, 150);
+    final Base player2Base = new Base(723, 150);
     private int nextUnitId = 1;
+    public static final int DRAW = -1;
+    private int winnerId;
+
+    public int getWinnerId() {
+        return winnerId;
+    }
     private final ArrayList<Unit> player1Units = new ArrayList<>();
     private final ArrayList<Unit> player2Units = new ArrayList<>();
 
     public void spawn(int playerId) {
+        if (winnerId != 0) return;
         Unit unit = new Unit();
         unit.id = nextUnitId++;
         unit.y = 425;
@@ -37,11 +48,12 @@ public class GameLogic {
     }
 
     public void update() {
+        if (winnerId != 0) return;
         long now = System.currentTimeMillis();
 
         // 양쪽 이동 대상을 먼저 정한 뒤 움직임
-        ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, 1);
-        ArrayList<Unit> movers2 = findMovers(player2Units, player1Units, -1);
+        ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, player2Base, 1);
+        ArrayList<Unit> movers2 = findMovers(player2Units, player1Units, player1Base, -1);
 
         for (Unit unit : movers1) {
             unit.move(1);
@@ -51,84 +63,83 @@ public class GameLogic {
         }
 
         // 양쪽 피해를 모두 계산한 뒤 체력에 반영
-        double[] damageToP2 = collectDamage(player1Units, player2Units, 1, now);
-        double[] damageToP1 = collectDamage(player2Units, player1Units, -1, now);
-        applyDamage(player1Units, damageToP1, now);
-        applyDamage(player2Units, damageToP2, now);
+        Map<GameObject, Double> damage = new HashMap<>();
+        collectDamage(player1Units, player2Units, player2Base, 1, now, damage);
+        collectDamage(player2Units, player1Units, player1Base, -1, now, damage);
 
-        player1Units.removeIf(unit -> unit.state == Unit.State.DIE && now >= unit.removeAtMs);
-        player2Units.removeIf(unit -> unit.state == Unit.State.DIE && now >= unit.removeAtMs);
+        for (GameObject target : damage.keySet()) {
+            target.takeDamage(damage.get(target));
+        }
+
+        if (player1Base.hp == 0 && player2Base.hp == 0) {
+            winnerId = DRAW;
+        } else if (player2Base.hp == 0) {
+            winnerId = 1;
+        } else if (player1Base.hp == 0) {
+            winnerId = 2;
+        }
+
+        removeDeadUnits(player1Units, now);
+        removeDeadUnits(player2Units, now);
     }
 
-    private int findTargetIndex(Unit unit, ArrayList<Unit> enemies, int direction) {
-        int targetIndex = -1;
+    private GameObject findTarget(Unit unit, List<Unit> enemies, Base enemyBase, int direction) {
+        Unit closest = null;
         double closestDistance = Double.POSITIVE_INFINITY;
-
-        for (int i = 0; i < enemies.size(); i++) {
-            Unit enemy = enemies.get(i);
-
+        for (Unit enemy : enemies) {
             if (enemy.state == Unit.State.DIE) {
                 continue;
             }
 
             double distance = (enemy.center() - unit.center()) * direction;
-
-            if (distance >= 0 && distance <= unit.attackRange
-                    && distance < closestDistance) {
+            if (distance >= 0 && distance <= unit.attackRange && distance < closestDistance) {
+                closest = enemy;
                 closestDistance = distance;
-                targetIndex = i;
             }
         }
 
-        return targetIndex;
+        // 사거리 안에 적 유닛이 없으면 기지의 앞쪽 벽까지 거리를 확인한다.
+        if (closest != null) {
+            return closest;
+        }
+        double wall = direction == 1 ? enemyBase.x : enemyBase.x + enemyBase.width;
+        double distance = (wall - unit.center()) * direction;
+        if (enemyBase.hp > 0 && distance >= 0 && distance <= unit.attackRange) {
+            return enemyBase;
+        }
+        return null;
     }
-    
-    private ArrayList<Unit> findMovers(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction) {
-    	ArrayList<Unit> movers = new ArrayList<>();
 
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		if (findTargetIndex(unit, enemies, direction) == -1) {
-    			movers.add(unit);
-    		}
-    	}
-	
-    	return movers;
+    private ArrayList<Unit> findMovers(List<Unit> allies, List<Unit> enemies, Base enemyBase, int direction) {
+        ArrayList<Unit> movers = new ArrayList<>();
+        for (Unit unit : allies) {
+            if (unit.state != Unit.State.DIE && findTarget(unit, enemies, enemyBase, direction) == null) {
+                movers.add(unit);
+            }
+        }
+        return movers;
     }
-    
-    private double[] collectDamage(ArrayList<Unit> allies, ArrayList<Unit> enemies, int direction, long now) {
-    	double[] damage = new double[enemies.size()];
 
-    	for (Unit unit : allies) {
-    		if (unit.state == Unit.State.DIE) {
-    			continue;
-    		}
-
-    		int targetIndex = findTargetIndex(unit, enemies, direction);
-
-    		if (targetIndex != -1 && unit.tryAttack(now)) {
-    			damage[targetIndex] += unit.attackPower;
-    		}
-    	}
-
-    	return damage;
-    }
-    
-    private void applyDamage(ArrayList<Unit> units, double[] damage, long now) {
-        for (int i = 0; i < units.size(); i++) {
-            if (damage[i] == 0) {
+    private void collectDamage(List<Unit> allies, List<Unit> enemies, Base enemyBase,
+                               int direction, long now, Map<GameObject, Double> damage) {
+        for (Unit unit : allies) {
+            if (unit.state == Unit.State.DIE) {
                 continue;
             }
+            GameObject target = findTarget(unit, enemies, enemyBase, direction);
+            if (target != null && unit.tryAttack(now)) {
+                double total = damage.getOrDefault(target, 0.0) + unit.attackPower;
+                damage.put(target, total);
+            }
+        }
+    }
 
-            Unit unit = units.get(i);
-            unit.takeDamage(damage[i]);
-
-            if (unit.state == Unit.State.DIE) {
+    private void removeDeadUnits(List<Unit> units, long now) {
+        for (Unit unit : units) {
+            if (unit.state == Unit.State.DIE && unit.removeAtMs == 0) {
                 unit.removeAtMs = now + 2000;
             }
         }
+        units.removeIf(unit -> unit.state == Unit.State.DIE && now >= unit.removeAtMs);
     }
 }
