@@ -61,6 +61,7 @@ class GameClient extends Thread {
     private void receiveState(String[] args) {
         ArrayList<Unit> team1 = new ArrayList<>();
         ArrayList<Unit> team2 = new ArrayList<>();
+        ArrayList<Projectile> shots = new ArrayList<>();
 
         boolean hasBases = args.length > 1 && args[1].startsWith("BASE,");
         String[] bases = hasBases ? args[1].split(",") : null;
@@ -72,10 +73,18 @@ class GameClient extends Thread {
 
         for (int i = hasBases ? 2 : 1; i < args.length; i++) {
             String[] data = args[i].split(",");
-            if (data.length != 7) {
+            if ((data.length == 5 || data.length == 6) && data[0].equals("P")) {
+                int owner = Integer.parseInt(data[1]);
+                double x = Double.parseDouble(data[2]);
+                double y = Double.parseDouble(data[3]);
+                int unitType = data.length == 6 ? Integer.parseInt(data[5]) : 0;
+                shots.add(new Projectile(owner, unitType, x, y, Double.parseDouble(data[4])));
+                continue;
+            }
+            if (data.length != 7 && data.length != 8) {
                 throw new IllegalArgumentException("잘못된 유닛 정보");
             }
-            Unit unit = new Unit();
+            Unit unit = data.length == 8 ? Unit.create(Integer.parseInt(data[7])) : new Unit();
             unit.x = Double.parseDouble(data[1]);
             unit.y = Double.parseDouble(data[2]);
             unit.hp = Double.parseDouble(data[3]);
@@ -88,7 +97,7 @@ class GameClient extends Thread {
                 team2.add(unit);
             }
         }
-        SwingUtilities.invokeLater(() -> panel.setState(team1, team2, base1Hp, base2Hp));
+        SwingUtilities.invokeLater(() -> panel.setState(team1, team2, base1Hp, base2Hp, shots));
     }
 
     private void showStatus(int playerId, String message) {

@@ -10,11 +10,13 @@ import java.util.List;
 
 public class GamePanel extends JPanel {
 	
-    private JButton btnSangsang;
+    private final JButton[] spawnButtons = new JButton[4];
     private GameClient client;
     private int winnerId;
+    private int localPlayerId;
     private List<Unit> player1Units = new ArrayList<>();
     private List<Unit> player2Units = new ArrayList<>();
+    private List<Projectile> projectiles = new ArrayList<>();
     private double player1BaseHp = Base.MAX_HP;
     private double player2BaseHp = Base.MAX_HP;
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
@@ -60,7 +62,7 @@ public class GamePanel extends JPanel {
         panel.add(btnWallet);
 
         // 2. 상상부기 버튼
-        btnSangsang = createImageButton(
+        JButton btnSangsang = createImageButton(
                 "Sangsangbugi",
                 248, BUTTON_Y, BUTTON_SIZE
         );
@@ -94,20 +96,28 @@ public class GamePanel extends JPanel {
         add(btnPause);
 
         btnWallet.setEnabled(false);
-        btnCat.setEnabled(false);
-        btnFrog.setEnabled(false);
-        btnChicken.setEnabled(false);
-        btnSangsang.setEnabled(false);
-        btnSangsang.addActionListener(e -> client.SendMessage("/SPAWN 1"));
+        spawnButtons[0] = btnSangsang;
+        spawnButtons[1] = btnCat;
+        spawnButtons[2] = btnFrog;
+        spawnButtons[3] = btnChicken;
+        for (int i = 0; i < spawnButtons.length; i++) {
+            int type = i + 1;
+            spawnButtons[i].setEnabled(false);
+            spawnButtons[i].addActionListener(e -> client.SendMessage("/SPAWN " + type));
+        }
     }
 
     void setPlayerId(int playerId) {
-        btnSangsang.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
+        localPlayerId = playerId;
+        repaint();
+        for (JButton button : spawnButtons) {
+            button.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
+        }
     }
 
     void onGameOver(int playerId, int winnerId) {
         this.winnerId = winnerId;
-        btnSangsang.setEnabled(false);
+        setPlayerId(playerId);
         repaint();
         // 결과 화면과 메뉴 복귀를 여기에 연결한다. 3번 이상은 관전자다.
     }
@@ -116,7 +126,9 @@ public class GamePanel extends JPanel {
         this.client = client;
     }
 
-    void setState(List<Unit> team1, List<Unit> team2, double base1Hp, double base2Hp) {
+    void setState(List<Unit> team1, List<Unit> team2, double base1Hp, double base2Hp,
+                  List<Projectile> shots) {
+        projectiles = shots;
         player1BaseHp = base1Hp;
         player2BaseHp = base2Hp;
         player1Units = team1;
@@ -240,10 +252,14 @@ public class GamePanel extends JPanel {
         try {
             long nowMs = System.currentTimeMillis();
             for (Unit unit : player1Units) {
-                drawActor(actorGraphics, unit, Color.BLUE, nowMs);
+                drawActor(actorGraphics, unit, 1, nowMs);
             }
             for (Unit unit : player2Units) {
-                drawActor(actorGraphics, unit, Color.RED, nowMs);
+                drawActor(actorGraphics, unit, 2, nowMs);
+            }
+            for (Projectile shot : projectiles) {
+                actorGraphics.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
+                actorGraphics.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
             }
         } finally {
             actorGraphics.dispose();
@@ -259,18 +275,31 @@ public class GamePanel extends JPanel {
     }
 
     // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
-    private void drawActor(Graphics2D g, Unit unit, Color fallbackColor, long nowMs) {
-        String character = fallbackColor == Color.BLUE ? "Hansungnyangi" : "Sangsangbugi";
-        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs);
+    private void drawActor(Graphics2D g, Unit unit, int playerId, long nowMs) {
+        Color teamColor = playerId == 1 ? Color.BLUE : Color.RED;
+        String character = unit.spriteName;
+        if (character == null) {
+            character = playerId == 1 ? "Hansungnyangi" : "Sangsangbugi";
+        }
+        // 1팀은 상상부기만 반전하고 2팀은 그 반대로 그린다.
+        boolean flip = character.equals("Sangsangbugi");
+        if (playerId == 2) {
+            flip = !flip;
+        }
+        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip);
         if (!spriteVisible) {
             // 자산이 없거나 서버가 만든 미지정 유닛은 기존 테스트 사각형 유지
-            g.setColor(fallbackColor);
+            g.setColor(teamColor);
             g.fillRect((int)unit.x, (int)unit.y, (int)unit.width, (int)unit.height);
         }
         // 스프라이트를 실제로 표시한 경우 그 크기에 맞춰 체력바를 띄운다.
         int visualHeight = spriteVisible ? spriteRenderer.displayHeight(character)
                 : (int) Math.ceil(unit.height);
-        drawHealthBar(g, unit, visualHeight);
+        Color barColor = teamColor;
+        if (localPlayerId == 1 || localPlayerId == 2) {
+            barColor = playerId == localPlayerId ? Color.GREEN : Color.RED;
+        }
+        drawHealthBar(g, unit, visualHeight, barColor);
     }
 
     // 화면용 이미지. 성 스프라이트가 없으면 기본 도형으로 대신 표시
@@ -453,18 +482,18 @@ public class GamePanel extends JPanel {
         g.drawString("유닛 소환", 439, 124);
     }
 
-    private void drawHealthBar(Graphics g, Unit unit, int visualHeight) {
+    private void drawHealthBar(Graphics g, Unit unit, int visualHeight, Color teamColor) {
         int width = 35;
         int x = (int) (unit.center() - width / 2.0);
         // 유닛 발 위치를 기준으로 이미지 상단보다 12px 위에 체력바를 배치.
         int spriteTop = (int) Math.round(unit.y + unit.height - visualHeight);
         int y = spriteTop - 12;
-        int remainingWidth = (int) (width * Math.max(0, unit.hp) / 100.0);
+        int remainingWidth = (int) (width * Math.max(0, unit.hp) / unit.maxHp);
 
         g.setColor(Color.GRAY);
         g.fillRect(x, y, width, 4);
 
-        g.setColor(Color.GREEN);
+        g.setColor(teamColor);
         g.fillRect(x, y, remainingWidth, 4);
     }
 }

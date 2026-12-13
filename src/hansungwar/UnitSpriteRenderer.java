@@ -67,7 +67,7 @@ public final class UnitSpriteRenderer {
     }
 
     /** Draws animation fitted to a rectangle whose bottom touches the unit's feet. */
-    public boolean draw(Graphics2D g, Unit unit, String character, long nowMs) {
+    public boolean draw(Graphics2D g, Unit unit, String character, long nowMs, boolean flip) {
         EnumMap<Unit.State, Sheet> versions = sprites.get(character);
         if (versions == null) return false;
 
@@ -110,8 +110,10 @@ public final class UnitSpriteRenderer {
         int drawH = displayHeight(character);
         int destX = (int) Math.round(unit.center() - drawW / 2.0);
         int destY = (int) Math.round(unit.y + unit.height - drawH);
+        int left = flip ? srcX + frameW : srcX;
+        int right = flip ? srcX : srcX + frameW;
         g.drawImage(sheet.image, destX, destY, destX + drawW, destY + drawH,
-                srcX, srcY, srcX + frameW, srcY + frameH, null);
+                left, srcY, right, srcY + frameH, null);
         return true;
     }
 

@@ -18,10 +18,19 @@ public class GameLogic {
     }
     private final ArrayList<Unit> player1Units = new ArrayList<>();
     private final ArrayList<Unit> player2Units = new ArrayList<>();
+    private final ArrayList<Projectile> projectiles = new ArrayList<>();
+
+    List<Projectile> getProjectiles() {
+        return Collections.unmodifiableList(projectiles);
+    }
 
     public void spawn(int playerId) {
+        spawn(playerId, 1);
+    }
+
+    public void spawn(int playerId, int type) {
         if (winnerId != 0) return;
-        Unit unit = new Unit();
+        Unit unit = Unit.create(type);
         unit.id = nextUnitId++;
         unit.y = 425;
 
@@ -64,6 +73,7 @@ public class GameLogic {
 
         // 양쪽 피해를 모두 계산한 뒤 체력에 반영
         Map<GameObject, Double> damage = new HashMap<>();
+        projectiles.removeIf(shot -> moveProjectile(shot, damage));
         collectDamage(player1Units, player2Units, player2Base, 1, now, damage);
         collectDamage(player2Units, player1Units, player1Base, -1, now, damage);
 
@@ -79,6 +89,7 @@ public class GameLogic {
             winnerId = 2;
         }
 
+        if (winnerId != 0) projectiles.clear();
         removeDeadUnits(player1Units, now);
         removeDeadUnits(player2Units, now);
     }
@@ -102,7 +113,7 @@ public class GameLogic {
         if (closest != null) {
             return closest;
         }
-        double wall = direction == 1 ? enemyBase.x : enemyBase.x + enemyBase.width;
+        double wall = enemyBase.front(direction);
         double distance = (wall - unit.center()) * direction;
         if (enemyBase.hp > 0 && distance >= 0 && distance <= unit.attackRange) {
             return enemyBase;
@@ -120,6 +131,28 @@ public class GameLogic {
         return movers;
     }
 
+    private boolean moveProjectile(Projectile shot, Map<GameObject, Double> damage) {
+        double previousX = shot.x;
+        boolean finished = shot.move();
+        if (shot.isPiercing()) {
+            List<Unit> enemies = shot.owner == 1 ? player2Units : player1Units;
+            Base enemyBase = shot.owner == 1 ? player2Base : player1Base;
+            for (Unit enemy : enemies) {
+                collectHit(shot, enemy, previousX, damage);
+            }
+            collectHit(shot, enemyBase, previousX, damage);
+        }
+        return finished;
+    }
+
+    private void collectHit(Projectile shot, GameObject target, double previousX,
+                            Map<GameObject, Double> damage) {
+        double hit = shot.hitDamage(target, previousX);
+        if (hit > 0) {
+            damage.merge(target, hit, Double::sum);
+        }
+    }
+
     private void collectDamage(List<Unit> allies, List<Unit> enemies, Base enemyBase,
                                int direction, long now, Map<GameObject, Double> damage) {
         for (Unit unit : allies) {
@@ -128,8 +161,16 @@ public class GameLogic {
             }
             GameObject target = findTarget(unit, enemies, enemyBase, direction);
             if (target != null && unit.tryAttack(now)) {
-                double total = damage.getOrDefault(target, 0.0) + unit.attackPower;
-                damage.put(target, total);
+                int owner = direction == 1 ? 1 : 2;
+                if (unit.type == 2) {
+                    projectiles.add(Projectile.piercingShot(owner, unit));
+                    continue;
+                }
+                if (unit.type == 4) {
+                    double targetX = target == enemyBase ? enemyBase.front(direction) : target.center();
+                    projectiles.add(new Projectile(owner, unit.type, unit.center(), unit.y + unit.height - 34, targetX));
+                }
+                damage.merge(target, unit.attackPower, Double::sum);
             }
         }
     }

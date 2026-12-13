@@ -72,15 +72,20 @@ public class GameServer extends JFrame {
         msg.append(gameLogic.player1Base.hp).append(',').append(gameLogic.player2Base.hp);
         appendUnits(msg, 1, gameLogic.getPlayer1Units());
         appendUnits(msg, 2, gameLogic.getPlayer2Units());
+        for (Projectile shot : gameLogic.getProjectiles()) {
+            msg.append(" P,").append(shot.owner).append(',').append(shot.x)
+               .append(',').append(shot.y).append(',').append(shot.targetX).append(',').append(shot.unitType);
+        }
         WriteAll(msg.toString());
     }
 
-    // 소속, x, y, 체력, 상태, 유닛 번호, 마지막 공격 시각
+    // 소속, x, y, 체력, 상태, 유닛 번호, 마지막 공격 시각, 종류
     private void appendUnits(StringBuilder msg, int owner, List<Unit> units) {
         for (Unit unit : units) {
             msg.append(' ').append(owner).append(',').append(unit.x).append(',')
                .append(unit.y).append(',').append(unit.hp).append(',').append(unit.state)
-               .append(',').append(unit.id).append(',').append(unit.lastAttackTimeMs);
+               .append(',').append(unit.id).append(',').append(unit.lastAttackTimeMs)
+               .append(',').append(unit.type);
         }
     }
 
@@ -177,12 +182,16 @@ public class GameServer extends JFrame {
                     String msg = dis.readUTF();
                     switch (msg) {
                         case "/SPAWN 1":
+                        case "/SPAWN 2":
+                        case "/SPAWN 3":
+                        case "/SPAWN 4":
                             if (playerId == 1 || playerId == 2) {
+                                int type = Integer.parseInt(msg.split(" ")[1]);
                                 // 타이머와 같은 스레드에서 유닛 목록을 변경한다.
                                 SwingUtilities.invokeLater(() -> {
                                     if (gameLogic.getWinnerId() != 0) return;
-                                    gameLogic.spawn(playerId);
-                                    append("플레이어 " + playerId + " 유닛 소환");
+                                    gameLogic.spawn(playerId, type);
+                                    append("플레이어 " + playerId + " 유닛 소환 (종류 " + type + ")");
                                 });
                             }
                             break;
