@@ -10,5 +10,6 @@ public class Sangsangbugi extends Unit {
         attackPower = 12;
         attackSpeed = 1.2;
         attackRange = 30;
+        cost = 150;
     }
 }

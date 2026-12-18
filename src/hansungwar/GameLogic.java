@@ -12,6 +12,19 @@ public class GameLogic {
     private int nextUnitId = 1;
     public static final int DRAW = -1;
     private int winnerId;
+    
+    // 돈 관련 변수
+    int player1Money = 600; // 현재 보유 돈
+    int player2Money = 600;
+    int player1MaxMoney = 1200; // 최대 소유가능 돈
+    int player2MaxMoney = 1200;
+    int player1Income = 50; // 초당 수입
+    int player2Income = 50;
+    long lastIncomeTime = 0;
+    int player1WalletLevel = 1; // 지갑 레벨
+    int player2WalletLevel = 1;
+    int player1UpgradeCost = 300; // 지갑 강화 비용
+    int player2UpgradeCost = 300;
 
     public int getWinnerId() {
         return winnerId;
@@ -28,24 +41,32 @@ public class GameLogic {
         spawn(playerId, 1);
     }
 
-    public void spawn(int playerId, int type) {
-        if (winnerId != 0) return;
+    public boolean spawn(int playerId, int type) {
+        if (winnerId != 0) 
+        	return false;
         Unit unit = Unit.create(type);
-        unit.id = nextUnitId++;
         unit.y = 425;
-
+        
         switch (playerId) {
             case 1:
+                if (player1Money < unit.cost)
+                    return false;
+                player1Money -= unit.cost;
                 unit.x = 50;
                 player1Units.add(unit);
                 break;
             case 2:
+                if (player2Money < unit.cost)
+                    return false;
+                player2Money -= unit.cost;
                 unit.x = 810;
                 player2Units.add(unit);
                 break;
             default:
-                throw new IllegalArgumentException("Invalid player ID: " + playerId);
+                return false;
         }
+        unit.id = nextUnitId++;
+        return true;
     }
 
     List<Unit> getPlayer1Units() {
@@ -59,6 +80,7 @@ public class GameLogic {
     public void update() {
         if (winnerId != 0) return;
         long now = System.currentTimeMillis();
+        updateMoney(now); // 1초마다 돈 증가
 
         // 양쪽 이동 대상을 먼저 정한 뒤 움직임
         ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, player2Base, 1);
@@ -182,5 +204,52 @@ public class GameLogic {
             }
         }
         units.removeIf(unit -> unit.state == Unit.State.DIE && now >= unit.removeAtMs);
+    }
+    
+    private void updateMoney(long now) {
+        if (now - lastIncomeTime >= 1000) {
+            player1Money += player1Income;
+            player2Money += player2Income;
+
+            if (player1Money > player1MaxMoney)
+                player1Money = player1MaxMoney;
+            if (player2Money > player2MaxMoney)
+                player2Money = player2MaxMoney;
+
+            lastIncomeTime = now;
+        }
+    }
+    
+    public boolean upgradeWallet(int playerId) {
+        if (winnerId != 0)
+            return false;
+
+        switch (playerId) {
+            case 1:
+                if (player1WalletLevel >= 5)
+                    return false;
+                if (player1Money < player1UpgradeCost)
+                    return false;
+                player1Money -= player1UpgradeCost;
+                player1WalletLevel++;
+                player1MaxMoney += 300;
+                player1Income += 15;
+                player1UpgradeCost += 150;
+                break;
+            case 2:
+                if (player2WalletLevel >= 5)
+                    return false;
+                if (player2Money < player2UpgradeCost)
+                    return false;
+                player2Money -= player2UpgradeCost;
+                player2WalletLevel++;
+                player2MaxMoney += 300;
+                player2Income += 15;
+                player2UpgradeCost += 150;
+                break;
+            default:
+                return false;
+        }
+        return true;
     }
 }

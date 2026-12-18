@@ -7,6 +7,7 @@ public class Unit extends GameObject{
     final int type;
     final String spriteName;
     final double maxHp;
+    protected int cost; // 소환 비용
 	enum State {
 		IDLE,
 	    MOVE,
