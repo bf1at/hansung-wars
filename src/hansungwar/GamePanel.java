@@ -18,6 +18,8 @@ public class GamePanel extends JPanel {
     private boolean gameFinished = false;
     private Runnable returnToMenuAction;
     private JPanel gameOverOverlay;
+    private JPanel inGameMenuOverlay;
+    private JButton pauseButton;
     private JLabel gameOverTitle;
     private JLabel gameOverSubtitle;
     private JPanel bottomTrayPanel;
@@ -97,11 +99,12 @@ public class GamePanel extends JPanel {
         );
         panel.add(btnChicken);
 
-        // 일시정지/메뉴: 일단 버튼 UI만 준비. 동작은 후순위로 연결
-        JButton btnPause = createPauseButton();
-        btnPause.setBounds(827, 12, 60, 60);
-        btnPause.setToolTipText("일시정지 / 메뉴 (추후 구현)");
-        add(btnPause);
+        // 멀티플레이 게임 메뉴: 서버 게임을 멈추지 않고 메뉴 UI만 표시한다.
+        pauseButton = createPauseButton();
+        pauseButton.setBounds(827, 12, 60, 60);
+        pauseButton.setToolTipText("게임 메뉴 열기");
+        pauseButton.addActionListener(e -> toggleInGameMenu());
+        add(pauseButton);
 
         btnWallet.setEnabled(false);
         spawnButtons[0] = btnSangsang;
@@ -114,7 +117,8 @@ public class GamePanel extends JPanel {
             spawnButtons[i].addActionListener(e -> client.SendMessage("/SPAWN " + type));
         }
 
-        // 결과 UI는 별도 오버레이로 올린다. 기존 게임 화면과 로직은 그대로 사용한다.
+        // 메뉴 오버레이보다 승패 결과 오버레이를 위에 배치한다.
+        createInGameMenuOverlay();
         createGameOverOverlay();
     }
 
@@ -132,6 +136,9 @@ public class GamePanel extends JPanel {
         }
         this.winnerId = winnerId;
         gameFinished = true;
+        // 게임 종료 메시지가 오면 열려 있던 메뉴를 닫고 결과 화면을 최우선 표시.
+        inGameMenuOverlay.setVisible(false);
+        pauseButton.setEnabled(false);
         setPlayerId(playerId); // 게임 종료 후 소환 버튼 비활성화
 
         final String title;
@@ -167,6 +174,90 @@ public class GamePanel extends JPanel {
     /** Game.java에서 메인 메뉴로 돌아갈 동작을 전달한다. */
     void setReturnToMenuAction(Runnable action) {
         returnToMenuAction = action;
+    }
+
+    /** 메뉴 버튼을 눌러도 서버·유닛 상태는 계속 갱신한다. 로컬 메뉴 UI만 켜고 끈다. */
+    private void toggleInGameMenu() {
+        if (gameFinished || inGameMenuOverlay == null) {
+            return;
+        }
+        inGameMenuOverlay.setVisible(!inGameMenuOverlay.isVisible());
+        inGameMenuOverlay.repaint();
+    }
+
+    /** 기존 게임을 가리는 반투명 메뉴. 일시정지 기능을 서버에 전송하지 않는다. */
+    private void createInGameMenuOverlay() {
+        inGameMenuOverlay = new JPanel(null) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                            RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.setColor(new Color(4, 22, 47, 166));
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                    g.setPaint(new GradientPaint(252, 124, new Color(37, 108, 166),
+                            648, 469, new Color(7, 40, 86)));
+                    g.fillRoundRect(252, 134, 396, 334, 28, 28);
+                    g.setColor(new Color(136, 213, 255));
+                    g.setStroke(new BasicStroke(3));
+                    g.drawRoundRect(254, 136, 392, 330, 27, 27);
+                    g.setColor(new Color(255, 255, 255, 45));
+                    g.fillRoundRect(269, 152, 362, 9, 8, 8);
+                } finally {
+                    g.dispose();
+                }
+            }
+        };
+        inGameMenuOverlay.setOpaque(false);
+        inGameMenuOverlay.setBounds(0, 0, 900, 600);
+        inGameMenuOverlay.setVisible(false);
+        // 메뉴 밖을 클릭해도 아래 소환 버튼이 눌리지 않도록 마우스 입력을 차단한다.
+        inGameMenuOverlay.addMouseListener(new java.awt.event.MouseAdapter() {});
+
+        JLabel title = new JLabel("게임 메뉴", SwingConstants.CENTER);
+        title.setFont(new Font("Dialog", Font.BOLD, 30));
+        title.setForeground(Color.WHITE);
+        title.setBounds(290, 166, 320, 44);
+        inGameMenuOverlay.add(title);
+
+        JLabel subtitle = new JLabel("메뉴를 열어도 멀티플레이 전투는 계속 진행됩니다.", SwingConstants.CENTER);
+        subtitle.setFont(new Font("Dialog", Font.PLAIN, 13));
+        subtitle.setForeground(new Color(214, 234, 253));
+        subtitle.setBounds(265, 214, 370, 26);
+        inGameMenuOverlay.add(subtitle);
+
+        JButton resume = createMenuActionButton("게임으로 돌아가기", 263);
+        resume.addActionListener(e -> inGameMenuOverlay.setVisible(false));
+        inGameMenuOverlay.add(resume);
+
+        JButton returnToMenu = createMenuActionButton("메인 메뉴로 돌아가기", 325);
+        returnToMenu.addActionListener(e -> {
+            inGameMenuOverlay.setVisible(false);
+            if (returnToMenuAction != null) {
+                // Game.java에서 GameClient.disconnect() 후 메인 메뉴 화면으로 전환한다.
+                returnToMenuAction.run();
+            }
+        });
+        inGameMenuOverlay.add(returnToMenu);
+
+        JButton settings = createMenuActionButton("설정 (준비 중)", 387);
+        settings.setEnabled(false); // 실제 설정 기능은 아직 구현하지 않음
+        inGameMenuOverlay.add(settings);
+
+        add(inGameMenuOverlay);
+        setComponentZOrder(inGameMenuOverlay, 0);
+    }
+
+    private JButton createMenuActionButton(String label, int y) {
+        JButton button = new JButton(label);
+        button.setFont(new Font("Dialog", Font.BOLD, 17));
+        button.setForeground(new Color(12, 53, 100));
+        button.setBackground(new Color(219, 241, 255));
+        button.setBorder(BorderFactory.createLineBorder(new Color(121, 204, 253), 2));
+        button.setFocusPainted(false);
+        button.setBounds(321, y, 258, 49);
+        return button;
     }
 
     /** 게임 화면 위에 나타나는 결과창. 기존 전투, HUD, 스프라이트는 수정하지 않는다. */
