@@ -14,6 +14,13 @@ public class GamePanel extends JPanel {
     private GameClient client;
     private int winnerId;
     private int localPlayerId;
+    // 서버 판정 결과는 GameClient가 onGameOver()로 전달한다.
+    private boolean gameFinished = false;
+    private Runnable returnToMenuAction;
+    private JPanel gameOverOverlay;
+    private JLabel gameOverTitle;
+    private JLabel gameOverSubtitle;
+    private JPanel bottomTrayPanel;
     private List<Unit> player1Units = new ArrayList<>();
     private List<Unit> player2Units = new ArrayList<>();
     private List<Projectile> projectiles = new ArrayList<>();
@@ -49,6 +56,7 @@ public class GamePanel extends JPanel {
                 drawBottomTray((Graphics2D) g);
             }
         };
+        bottomTrayPanel = panel;
         panel.setLayout(null);
         panel.setBorder(new LineBorder(new Color(9, 48, 90), 2));
         panel.setBounds(0, 465, 900, 135);
@@ -105,21 +113,125 @@ public class GamePanel extends JPanel {
             spawnButtons[i].setEnabled(false);
             spawnButtons[i].addActionListener(e -> client.SendMessage("/SPAWN " + type));
         }
+
+        // 결과 UI는 별도 오버레이로 올린다. 기존 게임 화면과 로직은 그대로 사용한다.
+        createGameOverOverlay();
     }
 
     void setPlayerId(int playerId) {
         localPlayerId = playerId;
         repaint();
         for (JButton button : spawnButtons) {
-            button.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
+            button.setEnabled(!gameFinished && (playerId == 1 || playerId == 2));
         }
     }
 
     void onGameOver(int playerId, int winnerId) {
+        if (gameFinished) {
+            return; // 서버가 종료 메시지를 중복 전송해도 결과 화면은 한 번만 표시
+        }
         this.winnerId = winnerId;
-        setPlayerId(playerId);
-        repaint();
-        // 결과 화면과 메뉴 복귀를 여기에 연결한다. 3번 이상은 관전자다.
+        gameFinished = true;
+        setPlayerId(playerId); // 게임 종료 후 소환 버튼 비활성화
+
+        final String title;
+        final String subtitle;
+        final Color titleColor;
+        if (winnerId == GameLogic.DRAW) {
+            title = "DRAW";
+            subtitle = "무승부입니다.";
+            titleColor = new Color(212, 234, 255);
+        } else if (playerId == 1 || playerId == 2) {
+            if (winnerId == playerId) {
+                title = "WIN";
+                subtitle = "승리했습니다!";
+                titleColor = new Color(255, 221, 108);
+            } else {
+                title = "LOSE";
+                subtitle = "패배했습니다.";
+                titleColor = new Color(255, 160, 160);
+            }
+        } else { // 3번 이후는 관전자
+            title = "GAME OVER";
+            subtitle = "플레이어 " + winnerId + " 승리";
+            titleColor = new Color(212, 234, 255);
+        }
+
+        gameOverTitle.setText(title);
+        gameOverTitle.setForeground(titleColor);
+        gameOverSubtitle.setText(subtitle);
+        gameOverOverlay.setVisible(true);
+        gameOverOverlay.repaint();
+    }
+
+    /** Game.java에서 메인 메뉴로 돌아갈 동작을 전달한다. */
+    void setReturnToMenuAction(Runnable action) {
+        returnToMenuAction = action;
+    }
+
+    /** 게임 화면 위에 나타나는 결과창. 기존 전투, HUD, 스프라이트는 수정하지 않는다. */
+    private void createGameOverOverlay() {
+        gameOverOverlay = new JPanel(null) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                            RenderingHints.VALUE_ANTIALIAS_ON);
+                    // 게임 화면을 희미하게 가려 결과를 강조한다.
+                    g.setColor(new Color(4, 22, 47, 178));
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                    g.setPaint(new GradientPaint(250, 162, new Color(36, 104, 165),
+                            650, 436, new Color(7, 41, 89)));
+                    g.fillRoundRect(250, 164, 400, 272, 28, 28);
+                    g.setStroke(new BasicStroke(3));
+                    g.setColor(new Color(136, 213, 255));
+                    g.drawRoundRect(252, 166, 396, 268, 27, 27);
+                    g.setColor(new Color(255, 255, 255, 40));
+                    g.fillRoundRect(269, 183, 362, 9, 9, 9);
+                } finally {
+                    g.dispose();
+                }
+            }
+        };
+        gameOverOverlay.setOpaque(false);
+        gameOverOverlay.setBounds(0, 0, 900, 600);
+        gameOverOverlay.setLayout(null);
+        gameOverOverlay.setVisible(false);
+
+        JLabel header = new JLabel("한성대전쟁 · 경기 결과", SwingConstants.CENTER);
+        header.setFont(new Font("Dialog", Font.BOLD, 16));
+        header.setForeground(new Color(214, 234, 253));
+        header.setBounds(275, 194, 350, 30);
+        gameOverOverlay.add(header);
+
+        gameOverTitle = new JLabel("", SwingConstants.CENTER);
+        gameOverTitle.setFont(new Font("Dialog", Font.BOLD, 58));
+        gameOverTitle.setBounds(275, 220, 350, 84);
+        gameOverOverlay.add(gameOverTitle);
+
+        gameOverSubtitle = new JLabel("", SwingConstants.CENTER);
+        gameOverSubtitle.setFont(new Font("Dialog", Font.BOLD, 16));
+        gameOverSubtitle.setForeground(Color.WHITE);
+        gameOverSubtitle.setBounds(280, 307, 340, 26);
+        gameOverOverlay.add(gameOverSubtitle);
+
+        JButton backButton = new JButton("메인 메뉴로 돌아가기");
+        backButton.setFont(new Font("Dialog", Font.BOLD, 17));
+        backButton.setForeground(new Color(12, 53, 100));
+        backButton.setBackground(new Color(219, 241, 255));
+        backButton.setFocusPainted(false);
+        backButton.setBorder(BorderFactory.createLineBorder(new Color(121, 204, 253), 2));
+        backButton.setBounds(323, 354, 254, 48);
+        backButton.addActionListener(e -> {
+            if (returnToMenuAction != null) {
+                returnToMenuAction.run();
+            }
+        });
+        gameOverOverlay.add(backButton);
+
+        add(gameOverOverlay);
+        setComponentZOrder(gameOverOverlay, 0); // HUD와 소환 버튼 위에 표시
     }
 
     void setClient(GameClient client) {
@@ -202,8 +314,8 @@ public class GamePanel extends JPanel {
         walletUpgradeCost = Math.max(0, cost);
         repaint();
         // 하단 패널은 별도의 Swing 컴포넌트이므로 따로 갱신
-        if (getComponentCount() > 0) {
-            getComponent(0).repaint();
+        if (bottomTrayPanel != null) {
+            bottomTrayPanel.repaint();
         }
     }
 
@@ -263,14 +375,6 @@ public class GamePanel extends JPanel {
             }
         } finally {
             actorGraphics.dispose();
-        }
-        if (winnerId == GameLogic.DRAW) {
-            g.setFont(new Font("Dialog", Font.BOLD, 48));
-            int x = (getWidth() - g.getFontMetrics().stringWidth("DRAW")) / 2;
-            g.setColor(new Color(7, 40, 77, 225));
-            g.fillRoundRect(getWidth() / 2 - 115, 190, 230, 84, 24, 24);
-            g.setColor(Color.WHITE);
-            g.drawString("DRAW", x, 250);
         }
     }
 
