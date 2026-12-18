@@ -2,6 +2,9 @@ package hansungwar;
 
 import java.awt.*;
 import java.net.URL;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.LineBorder;
 import java.util.ArrayList;
@@ -29,6 +32,12 @@ public class GamePanel extends JPanel {
     private double player1BaseHp = Base.MAX_HP;
     private double player2BaseHp = Base.MAX_HP;
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
+
+    // 한성냥이(유닛 타입 2) 털실 투사체: 4열 x 1행 시트
+    private final BufferedImage catYarnSheet = loadProjectileSprite("Hansungnyangi_PROJECTILE.png");
+    private static final int YARN_FRAME_COUNT = 4;
+    private static final int YARN_FRAME_MS = 125; // 8FPS
+    private static final int YARN_DRAW_SIZE = 34;
 
     // UI 버튼 배치 (기존 UI 버전 설정)
     private static final int BUTTON_SIZE = 90;
@@ -461,12 +470,57 @@ public class GamePanel extends JPanel {
                 drawActor(actorGraphics, unit, 2, nowMs);
             }
             for (Projectile shot : projectiles) {
-                actorGraphics.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
-                actorGraphics.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
+                drawProjectile(actorGraphics, shot, nowMs);
             }
         } finally {
             actorGraphics.dispose();
         }
+    }
+
+    // 그래픽 리소스가 없어도 게임이 실행되도록 선택적으로 불러온다.
+    private BufferedImage loadProjectileSprite(String fileName) {
+        URL url = getClass().getResource("/hansungwar/sprites/" + fileName);
+        if (url == null) {
+            System.err.println("투사체 이미지 없음: " + fileName + " (기존 사각형으로 표시)");
+            return null;
+        }
+        try {
+            return ImageIO.read(url);
+        } catch (IOException ex) {
+            System.err.println("투사체 이미지 로딩 실패: " + fileName + " - " + ex.getMessage());
+            return null;
+        }
+    }
+
+    // Projectile의 충돌/속도/피해량은 수정하지 않고 위치와 타입만 사용한다.
+    private void drawProjectile(Graphics2D g, Projectile shot, long nowMs) {
+        if (shot.unitType == 2 && catYarnSheet != null
+                && catYarnSheet.getWidth() % YARN_FRAME_COUNT == 0) {
+            int frameWidth = catYarnSheet.getWidth() / YARN_FRAME_COUNT;
+            int frameHeight = catYarnSheet.getHeight();
+            int index = (int) ((nowMs / YARN_FRAME_MS) % YARN_FRAME_COUNT);
+            int sx = index * frameWidth;
+            int cx = (int) Math.round(shot.x);
+            int cy = (int) Math.round(shot.y);
+
+            Object previousHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(catYarnSheet,
+                    cx - YARN_DRAW_SIZE / 2, cy - YARN_DRAW_SIZE / 2,
+                    cx + YARN_DRAW_SIZE / 2, cy + YARN_DRAW_SIZE / 2,
+                    sx, 0, sx + frameWidth, frameHeight, null);
+            if (previousHint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, previousHint);
+            } else {
+                g.getRenderingHints().remove(RenderingHints.KEY_INTERPOLATION);
+            }
+            return;
+        }
+
+        // 그 외 투사체는 기존 임시 사각형을 유지한다.
+        g.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
+        g.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
     }
 
     // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
