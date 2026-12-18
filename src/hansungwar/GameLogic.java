@@ -20,6 +20,24 @@ public class GameLogic {
     private final ArrayList<Unit> player2Units = new ArrayList<>();
     private final ArrayList<Projectile> projectiles = new ArrayList<>();
 
+    // 한성냥이의 ATTACK 시트는 12프레임, 8FPS.
+    // 8번째 프레임(0-based index 7)부터 털실이 손을 떠나므로 7 * 125ms 뒤 생성.
+    private static final long HANSUNGNYANGI_FIRE_DELAY_MS = 7L * 125L; // 875ms
+    private final ArrayList<PendingYarnShot> pendingYarnShots = new ArrayList<>();
+
+    private static final class PendingYarnShot {
+        final int owner;
+        final Unit attacker;
+        final long releaseAtMs;
+
+        PendingYarnShot(int owner, Unit attacker, long releaseAtMs) {
+            this.owner = owner;
+            this.attacker = attacker;
+            this.releaseAtMs = releaseAtMs;
+        }
+    }
+
+
     List<Projectile> getProjectiles() {
         return Collections.unmodifiableList(projectiles);
     }
@@ -77,6 +95,9 @@ public class GameLogic {
         collectDamage(player1Units, player2Units, player2Base, 1, now, damage);
         collectDamage(player2Units, player1Units, player1Base, -1, now, damage);
 
+        // 공격 시작에는 예약만 하고, 실제 발사 프레임에 투사체를 만든다.
+        releasePendingYarnShots(now);
+
         for (GameObject target : damage.keySet()) {
             target.takeDamage(damage.get(target));
         }
@@ -89,7 +110,10 @@ public class GameLogic {
             winnerId = 2;
         }
 
-        if (winnerId != 0) projectiles.clear();
+        if (winnerId != 0) {
+            projectiles.clear();
+            pendingYarnShots.clear();
+        }
         removeDeadUnits(player1Units, now);
         removeDeadUnits(player2Units, now);
     }
@@ -153,6 +177,23 @@ public class GameLogic {
         }
     }
 
+    // 공격 도중 죽거나 이동 상태로 바뀌면 발사를 취소한다.
+    // GameLogic.update()에서 매 틱 실행하여 양쪽 진영의 발사 시점을 동일하게 처리.
+    private void releasePendingYarnShots(long now) {
+        for (int i = pendingYarnShots.size() - 1; i >= 0; i--) {
+            PendingYarnShot pending = pendingYarnShots.get(i);
+            Unit attacker = pending.attacker;
+            if (attacker.hp <= 0 || attacker.state != Unit.State.ATTACK) {
+                pendingYarnShots.remove(i);
+                continue;
+            }
+            if (now >= pending.releaseAtMs) {
+                projectiles.add(Projectile.piercingShot(pending.owner, attacker));
+                pendingYarnShots.remove(i);
+            }
+        }
+    }
+
     private void collectDamage(List<Unit> allies, List<Unit> enemies, Base enemyBase,
                                int direction, long now, Map<GameObject, Double> damage) {
         for (Unit unit : allies) {
@@ -163,7 +204,9 @@ public class GameLogic {
             if (target != null && unit.tryAttack(now)) {
                 int owner = direction == 1 ? 1 : 2;
                 if (unit.type == 2) {
-                    projectiles.add(Projectile.piercingShot(owner, unit));
+                    // 기존: 공격 시작 즉시 발사. 변경: 8번째 애니메이션 프레임에 발사.
+                    pendingYarnShots.add(new PendingYarnShot(
+                            owner, unit, now + HANSUNGNYANGI_FIRE_DELAY_MS));
                     continue;
                 }
                 if (unit.type == 4) {
