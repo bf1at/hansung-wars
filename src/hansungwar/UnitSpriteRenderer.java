@@ -8,7 +8,9 @@ import java.net.URL;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
@@ -19,14 +21,8 @@ import javax.imageio.ImageIO;
 public final class UnitSpriteRenderer {
     private static final long FRAME_MS = 125L; // 8 FPS
     private final Map<String, EnumMap<Unit.State, Sheet>> sprites = new HashMap<>();
-    private final Map<Integer, Track> tracks = new HashMap<>();
-
-    void retainUnits(List<Unit> team1, List<Unit> team2) {
-        HashSet<Integer> ids = new HashSet<>();
-        for (Unit unit : team1) ids.add(unit.id);
-        for (Unit unit : team2) ids.add(unit.id);
-        tracks.keySet().retainAll(ids);
-    }
+    // GameClient rebuilds Unit instances from /STATE: key tracks by server unit id, not Java object identity.
+    private final Map<String, Track> tracks = new HashMap<>();
 
     public UnitSpriteRenderer() {
         register("Sangsangbugi", "IDLE", 4, 2);
@@ -43,6 +39,8 @@ public final class UnitSpriteRenderer {
         register("Sangjji", "DIE", 4, 2);
         register("Kokko_Kkukkuk", "IDLE", 4, 2);
         register("Kokko_Kkukkuk", "MOVE", 4, 2);
+        register("Kokko_Kkukkuk", "ATTACK", 4, 2);
+        register("Kokko_Kkukkuk", "DIE", 4, 2);
         // Missing animations deliberately use an existing sprite as a placeholder.
     }
 
@@ -67,7 +65,16 @@ public final class UnitSpriteRenderer {
     }
 
     /** Draws animation fitted to a rectangle whose bottom touches the unit's feet. */
+    public boolean draw(Graphics2D g, Unit unit, String character, long nowMs) {
+        return draw(g, unit, character, nowMs, false, 0);
+    }
+
     public boolean draw(Graphics2D g, Unit unit, String character, long nowMs, boolean flip) {
+        return draw(g, unit, character, nowMs, flip, 0);
+    }
+
+    public boolean draw(Graphics2D g, Unit unit, String character, long nowMs,
+                        boolean flip, int playerId) {
         EnumMap<Unit.State, Sheet> versions = sprites.get(character);
         if (versions == null) return false;
 
@@ -77,18 +84,18 @@ public final class UnitSpriteRenderer {
         if (sheet == null) sheet = versions.get(Unit.State.MOVE);
         if (sheet == null) return false;
 
-        Track track = tracks.get(unit.id);
+        String key = playerId + ":" + unit.id;
+        Track track = tracks.get(key);
         if (track == null) {
             track = new Track(state, nowMs, unit.lastAttackTimeMs);
-            tracks.put(unit.id, track);
+            tracks.put(key, track);
         }
         // A new ATTACK is detected even if Unit.state remains ATTACK between hits.
         boolean newAttack = state == Unit.State.ATTACK
                 && unit.lastAttackTimeMs != track.lastAttackTimeMs;
         if (track.previousState != state || newAttack) {
             track.previousState = state;
-            track.startTimeMs = (state == Unit.State.ATTACK && unit.lastAttackTimeMs > 0)
-                    ? unit.lastAttackTimeMs : nowMs;
+            track.startTimeMs = nowMs;
         }
         track.lastAttackTimeMs = unit.lastAttackTimeMs;
 
@@ -110,10 +117,13 @@ public final class UnitSpriteRenderer {
         int drawH = displayHeight(character);
         int destX = (int) Math.round(unit.center() - drawW / 2.0);
         int destY = (int) Math.round(unit.y + unit.height - drawH);
-        int left = flip ? srcX + frameW : srcX;
-        int right = flip ? srcX : srcX + frameW;
-        g.drawImage(sheet.image, destX, destY, destX + drawW, destY + drawH,
-                left, srcY, right, srcY + frameH, null);
+        if (flip) {
+            g.drawImage(sheet.image, destX + drawW, destY, destX, destY + drawH,
+                    srcX, srcY, srcX + frameW, srcY + frameH, null);
+        } else {
+            g.drawImage(sheet.image, destX, destY, destX + drawW, destY + drawH,
+                    srcX, srcY, srcX + frameW, srcY + frameH, null);
+        }
         return true;
     }
 
@@ -122,9 +132,17 @@ public final class UnitSpriteRenderer {
         return "Kokko_Kkukkuk".equals(character) ? 80 : 68;
     }
 
-    /** Avoid retaining removed units in the UI animation cache. */
+    /** Keep animation progress for reconstructed /STATE snapshots, and discard units no longer present. */
+    public void retainUnits(List<Unit> team1, List<Unit> team2) {
+        Set<String> alive = new HashSet<>();
+        for (Unit unit : team1) alive.add("1:" + unit.id);
+        for (Unit unit : team2) alive.add("2:" + unit.id);
+        tracks.keySet().retainAll(alive);
+    }
+
     public void forget(Unit unit) {
-        tracks.remove(unit);
+        tracks.remove("1:" + unit.id);
+        tracks.remove("2:" + unit.id);
     }
 
     private static final class Track {

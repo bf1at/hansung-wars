@@ -10,6 +10,8 @@ class GameClient extends Thread {
     private JFrame window;
     private GamePanel panel;
     private DataOutputStream dos;
+    private volatile Socket connectedSocket;
+    private volatile boolean closing = false;
 
     public GameClient(JFrame window, GamePanel panel) {
         this.window = window;
@@ -20,11 +22,18 @@ class GameClient extends Thread {
     public void run() {
         int playerId = 0;
         try (Socket socket = new Socket(GameServer.HOST, GameServer.PORT)) {
+            connectedSocket = socket;
+            if (closing) {
+                return;
+            }
             DataInputStream dis = new DataInputStream(socket.getInputStream());
             dos = new DataOutputStream(socket.getOutputStream());
 
-            while (true) {
+            while (!closing) {
                 String msg = dis.readUTF();
+                if (closing) {
+                    break;
+                }
                 if (msg.startsWith("/MORE ")) {
                     StringBuilder parts = new StringBuilder();
                     while (msg.startsWith("/MORE ")) {
@@ -48,12 +57,31 @@ class GameClient extends Thread {
                 }
             }
         } catch (IllegalArgumentException e) {
-            showStatus(0, "서버 응답 오류");
+            if (!closing) {
+                showStatus(0, "서버 응답 오류");
+            }
         } catch (IOException e) {
-            if (playerId == 0) {
-                showStatus(0, "접속 실패 (서버를 먼저 시작하세요)");
-            } else {
-                showStatus(0, "서버 연결 종료");
+            if (!closing) {
+                if (playerId == 0) {
+                    showStatus(0, "접속 실패 (서버를 먼저 시작하세요)");
+                } else {
+                    showStatus(0, "서버 연결 종료");
+                }
+            }
+        } finally {
+            connectedSocket = null;
+        }
+    }
+
+    /** 메인 메뉴로 돌아갈 때 기존 소켓을 닫아 읽기 스레드를 종료한다. */
+    public void disconnect() {
+        closing = true;
+        Socket socket = connectedSocket;
+        if (socket != null) {
+            try {
+                socket.close();
+            } catch (IOException e) {
+                // 연결 해제 중 발생하는 예외는 무시
             }
         }
     }
@@ -125,17 +153,27 @@ class GameClient extends Thread {
     }
 
     private void showStatus(int playerId, String message) {
+        if (closing) {
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
-            panel.setPlayerId(playerId);
-            window.setTitle("Hansung War - " + message);
+            if (!closing) {
+                panel.setPlayerId(playerId);
+                window.setTitle("Hansung War - " + message);
+            }
         });
     }
-    
+
     public void SendMessage(String msg) {
+        if (closing || dos == null) {
+            return;
+        }
         try {
             dos.writeUTF(msg);
         } catch (IOException e) {
-            e.printStackTrace();
+            if (!closing) {
+                e.printStackTrace();
+            }
         }
     }
 }

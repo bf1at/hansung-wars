@@ -2,6 +2,9 @@ package hansungwar;
 
 import java.awt.*;
 import java.net.URL;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import javax.imageio.ImageIO;
 import javax.swing.*;
 import javax.swing.border.LineBorder;
 import java.util.ArrayList;
@@ -14,6 +17,15 @@ public class GamePanel extends JPanel {
     private GameClient client;
     private int winnerId;
     private int localPlayerId;
+    // 서버 판정 결과는 GameClient가 onGameOver()로 전달한다.
+    private boolean gameFinished = false;
+    private Runnable returnToMenuAction;
+    private JPanel gameOverOverlay;
+    private JPanel inGameMenuOverlay;
+    private JButton pauseButton;
+    private JLabel gameOverTitle;
+    private JLabel gameOverSubtitle;
+    private JPanel bottomTrayPanel;
     private List<Unit> player1Units = new ArrayList<>();
     private List<Unit> player2Units = new ArrayList<>();
     private List<Projectile> projectiles = new ArrayList<>();
@@ -21,6 +33,18 @@ public class GamePanel extends JPanel {
     private double player2BaseHp = Base.MAX_HP;
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
     private JButton btnWallet;
+
+    // 한성냥이(유닛 타입 2) 털실 투사체: 4열 x 1행 시트
+    private final BufferedImage catYarnSheet = loadProjectileSprite("Hansungnyangi_PROJECTILE.png");
+    private static final int YARN_FRAME_COUNT = 4;
+    private static final int YARN_FRAME_MS = 125; // 8FPS
+    private static final int YARN_DRAW_SIZE = 34;
+
+    // 꼬꾸(유닛 타입 4) 계란 투사체: 4열 x 1행, 8FPS
+    private final BufferedImage kokkoEggSheet = loadProjectileSprite("Kokko_Kkukkuk_PROJECTILE.png");
+    private static final int EGG_FRAME_COUNT = 4;
+    private static final int EGG_FRAME_MS = 125;
+    private static final int EGG_DRAW_SIZE = 42;
 
     // UI 버튼 배치 (기존 UI 버전 설정)
     private static final int BUTTON_SIZE = 90;
@@ -51,6 +75,7 @@ public class GamePanel extends JPanel {
                 drawBottomTray((Graphics2D) g);
             }
         };
+        bottomTrayPanel = panel;
         panel.setLayout(null);
         panel.setBorder(new LineBorder(new Color(9, 48, 90), 2));
         panel.setBounds(0, 465, 900, 135);
@@ -92,11 +117,12 @@ public class GamePanel extends JPanel {
         );
         panel.add(btnChicken);
 
-        // 일시정지/메뉴: 일단 버튼 UI만 준비. 동작은 후순위로 연결
-        JButton btnPause = createPauseButton();
-        btnPause.setBounds(827, 12, 60, 60);
-        btnPause.setToolTipText("일시정지 / 메뉴 (추후 구현)");
-        add(btnPause);
+        // 멀티플레이 게임 메뉴: 서버 게임을 멈추지 않고 메뉴 UI만 표시한다.
+        pauseButton = createPauseButton();
+        pauseButton.setBounds(827, 12, 60, 60);
+        pauseButton.setToolTipText("게임 메뉴 열기");
+        pauseButton.addActionListener(e -> toggleInGameMenu());
+        add(pauseButton);
 
         btnWallet.addActionListener(e -> {
             client.SendMessage("/UPGRADE");
@@ -120,6 +146,10 @@ public class GamePanel extends JPanel {
             spawnButtons[i].setLayout(null);
             spawnButtons[i].add(price);
         }
+
+        // 메뉴 오버레이보다 승패 결과 오버레이를 위에 배치한다.
+        createInGameMenuOverlay();
+        createGameOverOverlay();
     }
 
     void setPlayerId(int playerId) {
@@ -127,15 +157,203 @@ public class GamePanel extends JPanel {
         btnWallet.setEnabled(false);
         repaint();
         for (JButton button : spawnButtons) {
-            button.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
+            button.setEnabled(!gameFinished && (playerId == 1 || playerId == 2));
         }
     }
 
     void onGameOver(int playerId, int winnerId) {
+        if (gameFinished) {
+            return; // 서버가 종료 메시지를 중복 전송해도 결과 화면은 한 번만 표시
+        }
         this.winnerId = winnerId;
-        setPlayerId(playerId);
-        repaint();
-        // 결과 화면과 메뉴 복귀를 여기에 연결한다. 3번 이상은 관전자다.
+        gameFinished = true;
+        // 게임 종료 메시지가 오면 열려 있던 메뉴를 닫고 결과 화면을 최우선 표시.
+        inGameMenuOverlay.setVisible(false);
+        pauseButton.setEnabled(false);
+        setPlayerId(playerId); // 게임 종료 후 소환 버튼 비활성화
+
+        final String title;
+        final String subtitle;
+        final Color titleColor;
+        if (winnerId == GameLogic.DRAW) {
+            title = "DRAW";
+            subtitle = "무승부입니다.";
+            titleColor = new Color(212, 234, 255);
+        } else if (playerId == 1 || playerId == 2) {
+            if (winnerId == playerId) {
+                title = "WIN";
+                subtitle = "승리했습니다!";
+                titleColor = new Color(255, 221, 108);
+            } else {
+                title = "LOSE";
+                subtitle = "패배했습니다.";
+                titleColor = new Color(255, 160, 160);
+            }
+        } else { // 3번 이후는 관전자
+            title = "GAME OVER";
+            subtitle = "플레이어 " + winnerId + " 승리";
+            titleColor = new Color(212, 234, 255);
+        }
+
+        gameOverTitle.setText(title);
+        gameOverTitle.setForeground(titleColor);
+        gameOverSubtitle.setText(subtitle);
+        gameOverOverlay.setVisible(true);
+        gameOverOverlay.repaint();
+    }
+
+    /** Game.java에서 메인 메뉴로 돌아갈 동작을 전달한다. */
+    void setReturnToMenuAction(Runnable action) {
+        returnToMenuAction = action;
+    }
+
+    /** 메뉴 버튼을 눌러도 서버·유닛 상태는 계속 갱신한다. 로컬 메뉴 UI만 켜고 끈다. */
+    private void toggleInGameMenu() {
+        if (gameFinished || inGameMenuOverlay == null) {
+            return;
+        }
+        inGameMenuOverlay.setVisible(!inGameMenuOverlay.isVisible());
+        inGameMenuOverlay.repaint();
+    }
+
+    /** 기존 게임을 가리는 반투명 메뉴. 일시정지 기능을 서버에 전송하지 않는다. */
+    private void createInGameMenuOverlay() {
+        inGameMenuOverlay = new JPanel(null) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                            RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.setColor(new Color(4, 22, 47, 166));
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                    g.setPaint(new GradientPaint(252, 124, new Color(37, 108, 166),
+                            648, 469, new Color(7, 40, 86)));
+                    g.fillRoundRect(252, 134, 396, 334, 28, 28);
+                    g.setColor(new Color(136, 213, 255));
+                    g.setStroke(new BasicStroke(3));
+                    g.drawRoundRect(254, 136, 392, 330, 27, 27);
+                    g.setColor(new Color(255, 255, 255, 45));
+                    g.fillRoundRect(269, 152, 362, 9, 8, 8);
+                } finally {
+                    g.dispose();
+                }
+            }
+        };
+        inGameMenuOverlay.setOpaque(false);
+        inGameMenuOverlay.setBounds(0, 0, 900, 600);
+        inGameMenuOverlay.setVisible(false);
+        // 메뉴 밖을 클릭해도 아래 소환 버튼이 눌리지 않도록 마우스 입력을 차단한다.
+        inGameMenuOverlay.addMouseListener(new java.awt.event.MouseAdapter() {});
+
+        JLabel title = new JLabel("게임 메뉴", SwingConstants.CENTER);
+        title.setFont(new Font("Dialog", Font.BOLD, 30));
+        title.setForeground(Color.WHITE);
+        title.setBounds(290, 166, 320, 44);
+        inGameMenuOverlay.add(title);
+
+        JLabel subtitle = new JLabel("메뉴를 열어도 멀티플레이 전투는 계속 진행됩니다.", SwingConstants.CENTER);
+        subtitle.setFont(new Font("Dialog", Font.PLAIN, 13));
+        subtitle.setForeground(new Color(214, 234, 253));
+        subtitle.setBounds(265, 214, 370, 26);
+        inGameMenuOverlay.add(subtitle);
+
+        JButton resume = createMenuActionButton("게임으로 돌아가기", 263);
+        resume.addActionListener(e -> inGameMenuOverlay.setVisible(false));
+        inGameMenuOverlay.add(resume);
+
+        JButton returnToMenu = createMenuActionButton("메인 메뉴로 돌아가기", 325);
+        returnToMenu.addActionListener(e -> {
+            inGameMenuOverlay.setVisible(false);
+            if (returnToMenuAction != null) {
+                // Game.java에서 GameClient.disconnect() 후 메인 메뉴 화면으로 전환한다.
+                returnToMenuAction.run();
+            }
+        });
+        inGameMenuOverlay.add(returnToMenu);
+
+        JButton settings = createMenuActionButton("설정 (준비 중)", 387);
+        settings.setEnabled(false); // 실제 설정 기능은 아직 구현하지 않음
+        inGameMenuOverlay.add(settings);
+
+        add(inGameMenuOverlay);
+        setComponentZOrder(inGameMenuOverlay, 0);
+    }
+
+    private JButton createMenuActionButton(String label, int y) {
+        JButton button = new JButton(label);
+        button.setFont(new Font("Dialog", Font.BOLD, 17));
+        button.setForeground(new Color(12, 53, 100));
+        button.setBackground(new Color(219, 241, 255));
+        button.setBorder(BorderFactory.createLineBorder(new Color(121, 204, 253), 2));
+        button.setFocusPainted(false);
+        button.setBounds(321, y, 258, 49);
+        return button;
+    }
+
+    /** 게임 화면 위에 나타나는 결과창. 기존 전투, HUD, 스프라이트는 수정하지 않는다. */
+    private void createGameOverOverlay() {
+        gameOverOverlay = new JPanel(null) {
+            @Override
+            protected void paintComponent(Graphics graphics) {
+                Graphics2D g = (Graphics2D) graphics.create();
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                            RenderingHints.VALUE_ANTIALIAS_ON);
+                    // 게임 화면을 희미하게 가려 결과를 강조한다.
+                    g.setColor(new Color(4, 22, 47, 178));
+                    g.fillRect(0, 0, getWidth(), getHeight());
+                    g.setPaint(new GradientPaint(250, 162, new Color(36, 104, 165),
+                            650, 436, new Color(7, 41, 89)));
+                    g.fillRoundRect(250, 164, 400, 272, 28, 28);
+                    g.setStroke(new BasicStroke(3));
+                    g.setColor(new Color(136, 213, 255));
+                    g.drawRoundRect(252, 166, 396, 268, 27, 27);
+                    g.setColor(new Color(255, 255, 255, 40));
+                    g.fillRoundRect(269, 183, 362, 9, 9, 9);
+                } finally {
+                    g.dispose();
+                }
+            }
+        };
+        gameOverOverlay.setOpaque(false);
+        gameOverOverlay.setBounds(0, 0, 900, 600);
+        gameOverOverlay.setLayout(null);
+        gameOverOverlay.setVisible(false);
+
+        JLabel header = new JLabel("한성대전쟁 · 경기 결과", SwingConstants.CENTER);
+        header.setFont(new Font("Dialog", Font.BOLD, 16));
+        header.setForeground(new Color(214, 234, 253));
+        header.setBounds(275, 194, 350, 30);
+        gameOverOverlay.add(header);
+
+        gameOverTitle = new JLabel("", SwingConstants.CENTER);
+        gameOverTitle.setFont(new Font("Dialog", Font.BOLD, 58));
+        gameOverTitle.setBounds(275, 220, 350, 84);
+        gameOverOverlay.add(gameOverTitle);
+
+        gameOverSubtitle = new JLabel("", SwingConstants.CENTER);
+        gameOverSubtitle.setFont(new Font("Dialog", Font.BOLD, 16));
+        gameOverSubtitle.setForeground(Color.WHITE);
+        gameOverSubtitle.setBounds(280, 307, 340, 26);
+        gameOverOverlay.add(gameOverSubtitle);
+
+        JButton backButton = new JButton("메인 메뉴로 돌아가기");
+        backButton.setFont(new Font("Dialog", Font.BOLD, 17));
+        backButton.setForeground(new Color(12, 53, 100));
+        backButton.setBackground(new Color(219, 241, 255));
+        backButton.setFocusPainted(false);
+        backButton.setBorder(BorderFactory.createLineBorder(new Color(121, 204, 253), 2));
+        backButton.setBounds(323, 354, 254, 48);
+        backButton.addActionListener(e -> {
+            if (returnToMenuAction != null) {
+                returnToMenuAction.run();
+            }
+        });
+        gameOverOverlay.add(backButton);
+
+        add(gameOverOverlay);
+        setComponentZOrder(gameOverOverlay, 0); // HUD와 소환 버튼 위에 표시
     }
 
     void setClient(GameClient client) {
@@ -218,8 +436,8 @@ public class GamePanel extends JPanel {
         walletUpgradeCost = Math.max(0, cost);
         repaint();
         // 하단 패널은 별도의 Swing 컴포넌트이므로 따로 갱신
-        if (getComponentCount() > 0) {
-            getComponent(0).repaint();
+        if (bottomTrayPanel != null) {
+            bottomTrayPanel.repaint();
         }
     }
 
@@ -274,20 +492,83 @@ public class GamePanel extends JPanel {
                 drawActor(actorGraphics, unit, 2, nowMs);
             }
             for (Projectile shot : projectiles) {
-                actorGraphics.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
-                actorGraphics.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
+                drawProjectile(actorGraphics, shot, nowMs);
             }
         } finally {
             actorGraphics.dispose();
         }
-        if (winnerId == GameLogic.DRAW) {
-            g.setFont(new Font("Dialog", Font.BOLD, 48));
-            int x = (getWidth() - g.getFontMetrics().stringWidth("DRAW")) / 2;
-            g.setColor(new Color(7, 40, 77, 225));
-            g.fillRoundRect(getWidth() / 2 - 115, 190, 230, 84, 24, 24);
-            g.setColor(Color.WHITE);
-            g.drawString("DRAW", x, 250);
+    }
+
+    // 그래픽 리소스가 없어도 게임이 실행되도록 선택적으로 불러온다.
+    private BufferedImage loadProjectileSprite(String fileName) {
+        URL url = getClass().getResource("/hansungwar/sprites/" + fileName);
+        if (url == null) {
+            System.err.println("투사체 이미지 없음: " + fileName + " (기존 사각형으로 표시)");
+            return null;
         }
+        try {
+            return ImageIO.read(url);
+        } catch (IOException ex) {
+            System.err.println("투사체 이미지 로딩 실패: " + fileName + " - " + ex.getMessage());
+            return null;
+        }
+    }
+
+    // Projectile의 충돌/속도/피해량은 수정하지 않고 위치와 타입만 사용한다.
+    private void drawProjectile(Graphics2D g, Projectile shot, long nowMs) {
+        // 네트워크가 전달한 투사체의 타입 4는 꼬꾸의 계란으로 표시.
+        // 이동 / 피해 / 관통 판정은 서버 데이터를 그대로 사용한다.
+        if (shot.unitType == 4 && kokkoEggSheet != null
+                && kokkoEggSheet.getWidth() % EGG_FRAME_COUNT == 0) {
+            int frameWidth = kokkoEggSheet.getWidth() / EGG_FRAME_COUNT;
+            int frameHeight = kokkoEggSheet.getHeight();
+            int index = (int) ((nowMs / EGG_FRAME_MS) % EGG_FRAME_COUNT);
+            int sx = index * frameWidth;
+            int cx = (int) Math.round(shot.x);
+            int cy = (int) Math.round(shot.y);
+
+            Object previousHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(kokkoEggSheet,
+                    cx - EGG_DRAW_SIZE / 2, cy - EGG_DRAW_SIZE / 2,
+                    cx + EGG_DRAW_SIZE / 2, cy + EGG_DRAW_SIZE / 2,
+                    sx, 0, sx + frameWidth, frameHeight, null);
+            if (previousHint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, previousHint);
+            } else {
+                g.getRenderingHints().remove(RenderingHints.KEY_INTERPOLATION);
+            }
+            return;
+        }
+
+        if (shot.unitType == 2 && catYarnSheet != null
+                && catYarnSheet.getWidth() % YARN_FRAME_COUNT == 0) {
+            int frameWidth = catYarnSheet.getWidth() / YARN_FRAME_COUNT;
+            int frameHeight = catYarnSheet.getHeight();
+            int index = (int) ((nowMs / YARN_FRAME_MS) % YARN_FRAME_COUNT);
+            int sx = index * frameWidth;
+            int cx = (int) Math.round(shot.x);
+            int cy = (int) Math.round(shot.y);
+
+            Object previousHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(catYarnSheet,
+                    cx - YARN_DRAW_SIZE / 2, cy - YARN_DRAW_SIZE / 2,
+                    cx + YARN_DRAW_SIZE / 2, cy + YARN_DRAW_SIZE / 2,
+                    sx, 0, sx + frameWidth, frameHeight, null);
+            if (previousHint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, previousHint);
+            } else {
+                g.getRenderingHints().remove(RenderingHints.KEY_INTERPOLATION);
+            }
+            return;
+        }
+
+        // 그 외 투사체는 기존 임시 사각형을 유지한다.
+        g.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
+        g.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
     }
 
     // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
@@ -302,7 +583,7 @@ public class GamePanel extends JPanel {
         if (playerId == 2) {
             flip = !flip;
         }
-        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip);
+        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip, playerId);
         if (!spriteVisible) {
             // 자산이 없거나 서버가 만든 미지정 유닛은 기존 테스트 사각형 유지
             g.setColor(teamColor);
