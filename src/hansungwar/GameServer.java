@@ -70,6 +70,15 @@ public class GameServer extends JFrame {
         }
         StringBuilder msg = new StringBuilder("/STATE BASE,");
         msg.append(gameLogic.player1Base.hp).append(',').append(gameLogic.player2Base.hp);
+        
+        msg.append(" MONEY,")
+        	.append(gameLogic.player1Money).append(',').append(gameLogic.player1MaxMoney).append(',')
+        	.append(gameLogic.player2Money).append(',').append(gameLogic.player2MaxMoney);
+        
+        msg.append(" WALLET,")
+        	.append(gameLogic.player1WalletLevel).append(',').append(gameLogic.player1UpgradeCost).append(',')
+        	.append(gameLogic.player2WalletLevel).append(',').append(gameLogic.player2UpgradeCost);
+        
         appendUnits(msg, 1, gameLogic.getPlayer1Units());
         appendUnits(msg, 2, gameLogic.getPlayer2Units());
         for (Projectile shot : gameLogic.getProjectiles()) {
@@ -97,7 +106,7 @@ public class GameServer extends JFrame {
                 gameOverMessage = winnerId == GameLogic.DRAW ? "/GAME_OVER DRAW" : "/GAME_OVER " + winnerId;
             }
             for (UserService user : userVec) {
-                // 전송이 느린 클라이언트에는 가장 최근 화면만 대기시킨다.
+                // 전송이 느린 클라이언트에는 가장 최근 화면만 대기
                 user.states.poll();
                 user.states.offer(msg);
                 if (gameOverMessage != null) {
@@ -115,7 +124,7 @@ public class GameServer extends JFrame {
                 try {
                     Socket client = socket.accept();
                     UserService user = new UserService(client);
-                    // 퇴장한 사람이 있으면 비어 있는 번호부터 배정한다.
+                    // 퇴장한 사람이 있으면 비어 있는 번호부터 배정
                     synchronized (userVec) {
                         int index = 0;
                         while (index < userVec.size() && userVec.get(index).playerId == index + 1) {
@@ -190,12 +199,23 @@ public class GameServer extends JFrame {
                                 // 타이머와 같은 스레드에서 유닛 목록을 변경한다.
                                 SwingUtilities.invokeLater(() -> {
                                     if (gameLogic.getWinnerId() != 0) return;
-                                    gameLogic.spawn(playerId, type);
-                                    append("플레이어 " + playerId + " 유닛 소환 (종류 " + type + ")");
+                                    if (gameLogic.spawn(playerId, type)) {
+                                        append("플레이어 " + playerId + " 유닛 소환");
+                                    } else {
+                                        append("플레이어 " + playerId + " 소환 실패");
+                                    }
                                 });
                             }
                             break;
-
+                        case "/UPGRADE":
+                            SwingUtilities.invokeLater(() -> {
+                                if (gameLogic.upgradeWallet(playerId)) {
+                                    append("플레이어 " + playerId + " 지갑 강화 성공");
+                                } else {
+                                    append("플레이어 " + playerId + " 지갑 강화 실패");
+                                }
+                            });
+                            break;
                         case "/EXIT":
                             return;
                     }

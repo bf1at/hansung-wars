@@ -10,5 +10,6 @@ public class KokkoKkukkuk extends Unit {
         attackPower = 7;
         attackSpeed = 0.33;
         attackRange = 220;
+        cost = 200;
     }
 }

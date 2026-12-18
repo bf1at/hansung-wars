@@ -20,6 +20,7 @@ public class GamePanel extends JPanel {
     private double player1BaseHp = Base.MAX_HP;
     private double player2BaseHp = Base.MAX_HP;
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
+    private JButton btnWallet;
 
     // UI 버튼 배치 (기존 UI 버전 설정)
     private static final int BUTTON_SIZE = 90;
@@ -29,6 +30,7 @@ public class GamePanel extends JPanel {
     private int currentMoney = 600;
     private int maxMoney = 1200;
     private int walletUpgradeCost = 300;
+    private int walletLevel;
 
     // 건물 스프라이트: 이미지가 아직 없어도 실행되도록 선택적 로딩
     private final Image sangsangHallImage = loadSceneImage("SangsangHall.png");
@@ -55,10 +57,11 @@ public class GamePanel extends JPanel {
         add(panel);
 
         // 1. 지갑 강화 버튼
-        JButton btnWallet = createImageButton(
+        btnWallet = createImageButton(
                 "MoneyUP",
                 38, 7, 100
         );
+        btnWallet.setEnabled(false);
         panel.add(btnWallet);
 
         // 2. 상상부기 버튼
@@ -95,7 +98,10 @@ public class GamePanel extends JPanel {
         btnPause.setToolTipText("일시정지 / 메뉴 (추후 구현)");
         add(btnPause);
 
-        btnWallet.setEnabled(false);
+        btnWallet.addActionListener(e -> {
+            client.SendMessage("/UPGRADE");
+        });
+        
         spawnButtons[0] = btnSangsang;
         spawnButtons[1] = btnCat;
         spawnButtons[2] = btnFrog;
@@ -109,6 +115,7 @@ public class GamePanel extends JPanel {
 
     void setPlayerId(int playerId) {
         localPlayerId = playerId;
+        btnWallet.setEnabled(false);
         repaint();
         for (JButton button : spawnButtons) {
             button.setEnabled(winnerId == 0 && (playerId == 1 || playerId == 2));
@@ -471,7 +478,7 @@ public class GamePanel extends JPanel {
 
         // 지갑 강화 버튼 설명은 하단 UI 틀 안에 충분히 들어오도록 배치
         g.setFont(new Font("Dialog", Font.BOLD, 12));
-        String walletText = "지갑 UP " + walletUpgradeCost + "원";
+        String walletText = walletLevel >= 5 ? "지갑 MAX" : "지갑 UP " + walletUpgradeCost + "원";
         FontMetrics fm = g.getFontMetrics();
         int textX = 84 - fm.stringWidth(walletText) / 2;
         g.setColor(new Color(255, 90, 80));
@@ -495,5 +502,26 @@ public class GamePanel extends JPanel {
 
         g.setColor(teamColor);
         g.fillRect(x, y, remainingWidth, 4);
+    }
+    
+    void setMoney(int money1, int max1, int money2, int max2) {
+        if (localPlayerId == 1) {
+            setMoneyInfo(money1, max1);
+        } else if (localPlayerId == 2) {
+            setMoneyInfo(money2, max2);
+        }
+    }
+    
+    void setWallet(int level1, int cost1, int level2, int cost2) {
+        if (localPlayerId == 1) {
+            walletLevel = level1;
+            setWalletUpgradeCost(cost1);
+        } else if (localPlayerId == 2) {
+            walletLevel = level2;
+            setWalletUpgradeCost(cost2);
+        } else {
+            return;
+        }
+        btnWallet.setEnabled(walletLevel < 5 && winnerId == 0);
     }
 }

@@ -10,5 +10,6 @@ public class Sangjji extends Unit {
         attackPower = 22;
         attackSpeed = 0.7;
         attackRange = 40;
+        cost = 100;
     }
 }
