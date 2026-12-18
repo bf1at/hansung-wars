@@ -8,25 +8,27 @@ import java.util.concurrent.ArrayBlockingQueue;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 
-public class GameServer extends JFrame {
+public class GameServer {
 	private GameLogic gameLogic = new GameLogic();
-    static final String HOST = "localhost";
     static final int PORT = 1557;
-    private final JTextArea log = new JTextArea();
+    private JTextArea log;
 
     private ServerSocket socket;
     private Vector<UserService> userVec = new Vector<>();
     private String finalState;
     private String gameOverMessage;
+    
+    private Timer timer;
 
-    public GameServer() {
-        super("Hansung War Server");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setBounds(100, 100, 338, 386);
+    private void showWindow() {
+        JFrame window = new JFrame("Hansung War Server");
+        window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        window.setBounds(100, 100, 338, 386);
         JPanel panel = new JPanel(null);
         panel.setBorder(new EmptyBorder(5, 5, 5, 5));
-        setContentPane(panel);
+        window.setContentPane(panel);
 
+        log = new JTextArea();
         log.setEditable(false);
         JScrollPane scroll = new JScrollPane(log);
         scroll.setBounds(12, 10, 300, 244);
@@ -44,24 +46,29 @@ public class GameServer extends JFrame {
         panel.add(start);
         start.addActionListener(e -> {
             try {
-                socket = new ServerSocket(PORT, 50, InetAddress.getByName(HOST));
+                startServer("localhost");
                 start.setEnabled(false);
                 start.setText("Game Server Running..");
-                append("접속 대기 중 (" + HOST + ":" + PORT + ")");
-                new AcceptServer().start();
-                Timer timer = new Timer(10, event -> {
-                    gameLogic.update();
-                    sendState();
-                    if (gameLogic.getWinnerId() != 0) {
-                        ((Timer) event.getSource()).stop();
-                        append(gameOverMessage);
-                    }
-                });
-                timer.start();
             } catch (IOException ex) {
                 append("서버 시작 실패: " + ex.getMessage());
             }
         });
+        window.setVisible(true);
+    }
+
+    private void startServer(String bindAddress) throws IOException {
+        socket = new ServerSocket(PORT, 50, InetAddress.getByName(bindAddress));
+        timer = new Timer(10, event -> {
+            gameLogic.update();
+            sendState();
+            if (gameLogic.getWinnerId() != 0) {
+                ((Timer) event.getSource()).stop();
+                append(gameOverMessage);
+            }
+        });
+        timer.start();
+        new AcceptServer().start();
+        append("접속 대기 중 (" + bindAddress + ":" + PORT + ")");
     }
 
     private void sendState() {
@@ -79,6 +86,9 @@ public class GameServer extends JFrame {
         	.append(gameLogic.player1WalletLevel).append(',').append(gameLogic.player1UpgradeCost).append(',')
         	.append(gameLogic.player2WalletLevel).append(',').append(gameLogic.player2UpgradeCost);
         
+        msg.append(" GAMESTATE,")
+        .append(gameLogic.gameState);
+        
         appendUnits(msg, 1, gameLogic.getPlayer1Units());
         appendUnits(msg, 2, gameLogic.getPlayer2Units());
         for (Projectile shot : gameLogic.getProjectiles()) {
@@ -86,6 +96,18 @@ public class GameServer extends JFrame {
                .append(',').append(shot.y).append(',').append(shot.targetX).append(',').append(shot.unitType);
         }
         WriteAll(msg.toString());
+    }
+    
+    private void resetGame() {
+        gameLogic = new GameLogic();
+
+        finalState = null;
+        gameOverMessage = null;
+
+        timer.restart();
+
+        append("게임 초기화 완료");
+        append("플레이어 접속 대기 중");
     }
 
     // 소속, x, y, 체력, 상태, 유닛 번호, 마지막 공격 시각, 종류
@@ -138,6 +160,14 @@ public class GameServer extends JFrame {
                         }
                     }
                     user.start();
+                    SwingUtilities.invokeLater(() -> {
+                        if (userVec.size() >= 2
+                                && gameLogic.gameState == GameLogic.GameState.WAITING) {
+
+                            gameLogic.startGame();
+                            append("게임 시작");
+                        }
+                    });
                 } catch (IOException e) {
                     append("접속 대기 종료: " + e.getMessage());
                     break;
@@ -224,19 +254,41 @@ public class GameServer extends JFrame {
                 // 게임 창을 닫아도 readUTF()에서 예외가 발생한다.
             } finally {
                 sender.interrupt();
-                userVec.remove(this);
-                append("플레이어 " + playerId + " 퇴장");
+
+                SwingUtilities.invokeLater(() -> {
+                    synchronized (userVec) {
+                        userVec.remove(this);
+                        append("플레이어 " + playerId + " 퇴장");
+
+                        if (userVec.isEmpty()) {
+                            resetGame();
+                        } else {
+                            gameLogic.forfeit(playerId);
+                        }
+                    }
+                });
             }
         }
     }
     private void append(String message) {
+        if (log == null) {
+            System.out.println(message);
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             log.append(message + "\n");
             log.setCaretPosition(log.getDocument().getLength());
         });
     }
 
-    public static void main(String[] args) {
-        SwingUtilities.invokeLater(() -> new GameServer().setVisible(true));
+    public static void main(String[] args) throws IOException {
+        GameServer server = new GameServer();
+        if (args.length == 1 && args[0].equals("--aws")) {
+            server.startServer("0.0.0.0");
+        } else if (java.awt.GraphicsEnvironment.isHeadless()) {
+            server.startServer("localhost");
+        } else {
+            SwingUtilities.invokeLater(server::showWindow);
+        }
     }
 }

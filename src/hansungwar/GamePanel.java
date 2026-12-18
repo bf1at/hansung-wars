@@ -22,6 +22,7 @@ public class GamePanel extends JPanel {
     private Runnable returnToMenuAction;
     private JPanel gameOverOverlay;
     private JPanel inGameMenuOverlay;
+    private JPanel waitingOverlay;
     private JButton pauseButton;
     private JLabel gameOverTitle;
     private JLabel gameOverSubtitle;
@@ -60,7 +61,7 @@ public class GamePanel extends JPanel {
     private final Image sangsangHallImage = loadSceneImage("SangsangHall.png");
     private final Image futureHallImage = loadSceneImage("FutureHall.png");
 
-	
+    private boolean isPlaying = false;
 
     public GamePanel() {
     	
@@ -149,15 +150,19 @@ public class GamePanel extends JPanel {
 
         // 메뉴 오버레이보다 승패 결과 오버레이를 위에 배치한다.
         createInGameMenuOverlay();
+        createWaitingOverlay();
         createGameOverOverlay();
     }
 
     void setPlayerId(int playerId) {
         localPlayerId = playerId;
+        if (playerId == 0) {
+            showWaiting(false);
+        }
         btnWallet.setEnabled(false);
         repaint();
         for (JButton button : spawnButtons) {
-            button.setEnabled(!gameFinished && (playerId == 1 || playerId == 2));
+        	button.setEnabled(isPlaying && !gameFinished && (playerId == 1 || playerId == 2));
         }
     }
 
@@ -167,6 +172,7 @@ public class GamePanel extends JPanel {
         }
         this.winnerId = winnerId;
         gameFinished = true;
+        showWaiting(false);
         // 게임 종료 메시지가 오면 열려 있던 메뉴를 닫고 결과 화면을 최우선 표시.
         inGameMenuOverlay.setVisible(false);
         pauseButton.setEnabled(false);
@@ -217,8 +223,8 @@ public class GamePanel extends JPanel {
     }
 
     /** 기존 게임을 가리는 반투명 메뉴. 일시정지 기능을 서버에 전송하지 않는다. */
-    private void createInGameMenuOverlay() {
-        inGameMenuOverlay = new JPanel(null) {
+    private JPanel createMenuBackground() {
+        JPanel overlay = new JPanel(null) {
             @Override
             protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -240,11 +246,57 @@ public class GamePanel extends JPanel {
                 }
             }
         };
-        inGameMenuOverlay.setOpaque(false);
-        inGameMenuOverlay.setBounds(0, 0, 900, 600);
-        inGameMenuOverlay.setVisible(false);
+        overlay.setOpaque(false);
+        overlay.setBounds(0, 0, 900, 600);
+        overlay.setVisible(false);
         // 메뉴 밖을 클릭해도 아래 소환 버튼이 눌리지 않도록 마우스 입력을 차단한다.
-        inGameMenuOverlay.addMouseListener(new java.awt.event.MouseAdapter() {});
+        overlay.addMouseListener(new java.awt.event.MouseAdapter() {});
+        return overlay;
+    }
+
+    private void createWaitingOverlay() {
+        waitingOverlay = createMenuBackground();
+
+        JLabel count = new JLabel("접속 인원   1 / 2", SwingConstants.CENTER);
+        count.setFont(new Font("Dialog", Font.BOLD, 17));
+        count.setForeground(new Color(151, 232, 255));
+        count.setBounds(265, 192, 370, 30);
+        waitingOverlay.add(count);
+
+        JLabel title = new JLabel("상대방을 기다리는 중", SwingConstants.CENTER);
+        title.setFont(new Font("Dialog", Font.BOLD, 30));
+        title.setForeground(Color.WHITE);
+        title.setBounds(265, 235, 370, 46);
+        waitingOverlay.add(title);
+
+        JLabel hint = new JLabel("상대방이 접속하면 자동으로 게임이 시작됩니다.", SwingConstants.CENTER);
+        hint.setFont(new Font("Dialog", Font.PLAIN, 15));
+        hint.setForeground(new Color(214, 234, 253));
+        hint.setBounds(265, 290, 370, 30);
+        waitingOverlay.add(hint);
+
+        JButton back = createMenuActionButton("메인 메뉴로 돌아가기", 365);
+        back.addActionListener(e -> {
+            if (returnToMenuAction != null) {
+                returnToMenuAction.run();
+            }
+        });
+        waitingOverlay.add(back);
+        add(waitingOverlay);
+        setComponentZOrder(waitingOverlay, 0);
+    }
+
+    private void showWaiting(boolean waiting) {
+        if (waitingOverlay.isVisible() == waiting) {
+            return;
+        }
+        inGameMenuOverlay.setVisible(false);
+        pauseButton.setEnabled(!waiting && !gameFinished);
+        waitingOverlay.setVisible(waiting);
+    }
+
+    private void createInGameMenuOverlay() {
+        inGameMenuOverlay = createMenuBackground();
 
         JLabel title = new JLabel("게임 메뉴", SwingConstants.CENTER);
         title.setFont(new Font("Dialog", Font.BOLD, 30));
@@ -814,6 +866,20 @@ public class GamePanel extends JPanel {
         } else {
             return;
         }
-        btnWallet.setEnabled(walletLevel < 5 && winnerId == 0);
+        btnWallet.setEnabled(isPlaying && walletLevel < 5 && winnerId == 0);
+    }
+    
+    void setGameState(String state) {
+        isPlaying = state.equals("PLAYING");
+        showWaiting(state.equals("WAITING") && localPlayerId > 0 && !gameFinished);
+
+        boolean canPlay = isPlaying && !gameFinished
+                && (localPlayerId == 1 || localPlayerId == 2);
+
+        for (JButton button : spawnButtons) {
+            button.setEnabled(canPlay);
+        }
+
+        btnWallet.setEnabled(canPlay && walletLevel < 5);
     }
 }

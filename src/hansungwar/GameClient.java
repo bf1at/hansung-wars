@@ -2,11 +2,13 @@ package hansungwar;
 
 import java.io.*;
 import java.net.Socket;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import javax.swing.*;
 
 // 수업 예제의 ListenNetwork처럼 서버 메시지를 기다리는 스레드
 class GameClient extends Thread {
+    private static final String HOST = System.getProperty("hansungwar.host", "3.104.118.77");
     private JFrame window;
     private GamePanel panel;
     private DataOutputStream dos;
@@ -21,11 +23,12 @@ class GameClient extends Thread {
     @Override
     public void run() {
         int playerId = 0;
-        try (Socket socket = new Socket(GameServer.HOST, GameServer.PORT)) {
+        try (Socket socket = new Socket()) {
             connectedSocket = socket;
             if (closing) {
                 return;
             }
+            socket.connect(new InetSocketAddress(HOST, GameServer.PORT), 5000);
             DataInputStream dis = new DataInputStream(socket.getInputStream());
             dos = new DataOutputStream(socket.getOutputStream());
 
@@ -121,6 +124,15 @@ class GameClient extends Thread {
 
                 SwingUtilities.invokeLater(() ->
                     panel.setWallet(level1, cost1, level2, cost2)
+                );
+
+                continue;
+            }
+            if (data[0].equals("GAMESTATE")) {
+                String state = data[1];
+
+                SwingUtilities.invokeLater(() ->
+                    panel.setGameState(state)
                 );
 
                 continue;

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class GameLogic {
+    private static final long YARN_DELAY_MS = 850; // 한성냥이 투사체 발사 딜레이
     final Base player1Base = new Base(2, 150);
     final Base player2Base = new Base(723, 150);
     private int nextUnitId = 1;
@@ -25,6 +26,13 @@ public class GameLogic {
     int player2WalletLevel = 1;
     int player1UpgradeCost = 300; // 지갑 강화 비용
     int player2UpgradeCost = 300;
+    
+    enum GameState {
+        WAITING,
+        PLAYING,
+        GAME_OVER
+    }
+    GameState gameState = GameState.WAITING; // 초기 게임상태는 기다림으로 설정
 
     public int getWinnerId() {
         return winnerId;
@@ -37,13 +45,9 @@ public class GameLogic {
         return Collections.unmodifiableList(projectiles);
     }
 
-    public void spawn(int playerId) {
-        spawn(playerId, 1);
-    }
-
     public boolean spawn(int playerId, int type) {
-        if (winnerId != 0) 
-        	return false;
+    	if (gameState != GameState.PLAYING)
+    	    return false;
         Unit unit = Unit.create(type);
         unit.y = 425;
         
@@ -78,7 +82,7 @@ public class GameLogic {
     }
 
     public void update() {
-        if (winnerId != 0) return;
+    	if (gameState != GameState.PLAYING) return;
         long now = System.currentTimeMillis();
         updateMoney(now); // 1초마다 돈 증가
 
@@ -111,7 +115,10 @@ public class GameLogic {
             winnerId = 2;
         }
 
-        if (winnerId != 0) projectiles.clear();
+        if (winnerId != 0) {
+            gameState = GameState.GAME_OVER;
+            projectiles.clear();
+        }
         removeDeadUnits(player1Units, now);
         removeDeadUnits(player2Units, now);
     }
@@ -146,7 +153,8 @@ public class GameLogic {
     private ArrayList<Unit> findMovers(List<Unit> allies, List<Unit> enemies, Base enemyBase, int direction) {
         ArrayList<Unit> movers = new ArrayList<>();
         for (Unit unit : allies) {
-            if (unit.state != Unit.State.DIE && findTarget(unit, enemies, enemyBase, direction) == null) {
+            if (unit.state != Unit.State.DIE && unit.projectileReadyAtMs == 0
+                    && findTarget(unit, enemies, enemyBase, direction) == null) {
                 movers.add(unit);
             }
         }
@@ -177,15 +185,23 @@ public class GameLogic {
 
     private void collectDamage(List<Unit> allies, List<Unit> enemies, Base enemyBase,
                                int direction, long now, Map<GameObject, Double> damage) {
+        int owner = direction == 1 ? 1 : 2;
         for (Unit unit : allies) {
             if (unit.state == Unit.State.DIE) {
                 continue;
             }
+            // 관통탄은 준비 중 대상이 사라져도 원래 방향으로 한 번 발사한다.
+            if (unit.projectileReadyAtMs != 0) {
+                if (now >= unit.projectileReadyAtMs) {
+                    projectiles.add(Projectile.piercingShot(owner, unit));
+                    unit.projectileReadyAtMs = 0;
+                }
+                continue;
+            }
             GameObject target = findTarget(unit, enemies, enemyBase, direction);
             if (target != null && unit.tryAttack(now)) {
-                int owner = direction == 1 ? 1 : 2;
                 if (unit.type == 2) {
-                    projectiles.add(Projectile.piercingShot(owner, unit));
+                    unit.projectileReadyAtMs = now + YARN_DELAY_MS;
                     continue;
                 }
                 if (unit.type == 4) {
@@ -221,8 +237,8 @@ public class GameLogic {
     }
     
     public boolean upgradeWallet(int playerId) {
-        if (winnerId != 0)
-            return false;
+    	if (gameState != GameState.PLAYING)
+    	    return false;
 
         switch (playerId) {
             case 1:
@@ -251,5 +267,27 @@ public class GameLogic {
                 return false;
         }
         return true;
+    }
+    
+    public void startGame() {
+        if (gameState != GameState.WAITING)
+            return;
+
+        gameState = GameState.PLAYING;
+        lastIncomeTime = System.currentTimeMillis();
+    }
+    
+    public void forfeit(int playerId) {
+        if (gameState != GameState.PLAYING)
+            return;
+
+        if (playerId == 1)
+            winnerId = 2;
+        else if (playerId == 2)
+            winnerId = 1;
+        else
+            return;
+
+        gameState = GameState.GAME_OVER;
     }
 }

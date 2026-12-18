@@ -22,6 +22,7 @@ public class Unit extends GameObject{
 	protected double attackPower = 20.0;
 	protected double attackSpeed = 1.0; // 공격 간격(초)
 	long lastAttackTimeMs = 0; // 밀리초 단위
+	long projectileReadyAtMs;
 	protected double attackRange = 40.0;
 	
 	public Unit() {
@@ -68,6 +69,7 @@ public class Unit extends GameObject{
 	
 	@Override
 	public void die() {
+		projectileReadyAtMs = 0;
 		if(this.state != State.DIE)
 			this.state = State.DIE;
 	}
