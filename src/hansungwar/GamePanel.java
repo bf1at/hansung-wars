@@ -54,7 +54,7 @@ public class GamePanel extends JPanel {
     private int currentMoney = 600;
     private int maxMoney = 1200;
     private int walletUpgradeCost = 300;
-    private int walletLevel;
+    private int walletLevel = 1;
 
     // 건물 스프라이트: 이미지가 아직 없어도 실행되도록 선택적 로딩
     private final Image sangsangHallImage = loadSceneImage("SangsangHall.png");
@@ -136,6 +136,15 @@ public class GamePanel extends JPanel {
             int type = i + 1;
             spawnButtons[i].setEnabled(false);
             spawnButtons[i].addActionListener(e -> client.SendMessage("/SPAWN " + type));
+
+            JLabel price = new JLabel(Unit.create(type).cost + "원", SwingConstants.CENTER);
+            price.setForeground(Color.WHITE);
+            price.setFont(new Font("Dialog", Font.BOLD, 12));
+            // 한성냥이 이미지의 가격 칸이 다른 버튼보다 2px 높다.
+            int priceY = spawnButtons[i] == btnCat ? 59 : 61;
+            price.setBounds(0, priceY, BUTTON_SIZE, 18);
+            spawnButtons[i].setLayout(null);
+            spawnButtons[i].add(price);
         }
 
         // 메뉴 오버레이보다 승패 결과 오버레이를 위에 배치한다.
@@ -758,8 +767,10 @@ public class GamePanel extends JPanel {
         g.drawRoundRect(235, 8, 471, 120, 20, 20);
 
         // 지갑 강화 버튼 설명은 하단 UI 틀 안에 충분히 들어오도록 배치
-        g.setFont(new Font("Dialog", Font.BOLD, 12));
-        String walletText = walletLevel >= 5 ? "지갑 MAX" : "지갑 UP " + walletUpgradeCost + "원";
+        g.setFont(new Font("Dialog", Font.BOLD, 11));
+        String walletText = walletLevel >= 5
+                ? "Lv.5 / MAX"
+                : "Lv." + walletLevel + " / UP " + walletUpgradeCost + "원";
         FontMetrics fm = g.getFontMetrics();
         int textX = 84 - fm.stringWidth(walletText) / 2;
         g.setColor(new Color(255, 90, 80));
