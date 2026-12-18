@@ -39,6 +39,12 @@ public class GamePanel extends JPanel {
     private static final int YARN_FRAME_MS = 125; // 8FPS
     private static final int YARN_DRAW_SIZE = 34;
 
+    // 꼬꾸(유닛 타입 4) 계란 투사체: 4열 x 1행, 8FPS
+    private final BufferedImage kokkoEggSheet = loadProjectileSprite("Kokko_Kkukkuk_PROJECTILE.png");
+    private static final int EGG_FRAME_COUNT = 4;
+    private static final int EGG_FRAME_MS = 125;
+    private static final int EGG_DRAW_SIZE = 42;
+
     // UI 버튼 배치 (기존 UI 버전 설정)
     private static final int BUTTON_SIZE = 90;
     private static final int BUTTON_Y = 20;
@@ -494,6 +500,32 @@ public class GamePanel extends JPanel {
 
     // Projectile의 충돌/속도/피해량은 수정하지 않고 위치와 타입만 사용한다.
     private void drawProjectile(Graphics2D g, Projectile shot, long nowMs) {
+        // 네트워크가 전달한 투사체의 타입 4는 꼬꾸의 계란으로 표시.
+        // 이동 / 피해 / 관통 판정은 서버 데이터를 그대로 사용한다.
+        if (shot.unitType == 4 && kokkoEggSheet != null
+                && kokkoEggSheet.getWidth() % EGG_FRAME_COUNT == 0) {
+            int frameWidth = kokkoEggSheet.getWidth() / EGG_FRAME_COUNT;
+            int frameHeight = kokkoEggSheet.getHeight();
+            int index = (int) ((nowMs / EGG_FRAME_MS) % EGG_FRAME_COUNT);
+            int sx = index * frameWidth;
+            int cx = (int) Math.round(shot.x);
+            int cy = (int) Math.round(shot.y);
+
+            Object previousHint = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                    RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(kokkoEggSheet,
+                    cx - EGG_DRAW_SIZE / 2, cy - EGG_DRAW_SIZE / 2,
+                    cx + EGG_DRAW_SIZE / 2, cy + EGG_DRAW_SIZE / 2,
+                    sx, 0, sx + frameWidth, frameHeight, null);
+            if (previousHint != null) {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, previousHint);
+            } else {
+                g.getRenderingHints().remove(RenderingHints.KEY_INTERPOLATION);
+            }
+            return;
+        }
+
         if (shot.unitType == 2 && catYarnSheet != null
                 && catYarnSheet.getWidth() % YARN_FRAME_COUNT == 0) {
             int frameWidth = catYarnSheet.getWidth() / YARN_FRAME_COUNT;
@@ -535,7 +567,7 @@ public class GamePanel extends JPanel {
         if (playerId == 2) {
             flip = !flip;
         }
-        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip);
+        boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip, playerId);
         if (!spriteVisible) {
             // 자산이 없거나 서버가 만든 미지정 유닛은 기존 테스트 사각형 유지
             g.setColor(teamColor);
