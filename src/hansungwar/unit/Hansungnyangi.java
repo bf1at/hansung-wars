@@ -10,5 +10,6 @@ public class Hansungnyangi extends Unit {
         attackPower = 24;
         attackSpeed = 2;
         attackRange = 130;
+        cost = 300;
     }
 }

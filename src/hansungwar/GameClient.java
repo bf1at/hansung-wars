@@ -101,6 +101,30 @@ class GameClient extends Thread {
 
         for (int i = hasBases ? 2 : 1; i < args.length; i++) {
             String[] data = args[i].split(",");
+            if (data[0].equals("MONEY")) {
+                int money1 = Integer.parseInt(data[1]);
+                int max1 = Integer.parseInt(data[2]);
+                int money2 = Integer.parseInt(data[3]);
+                int max2 = Integer.parseInt(data[4]);
+
+                SwingUtilities.invokeLater(() ->
+                    panel.setMoney(money1, max1, money2, max2)
+                );
+
+                continue;
+            }
+            if (data[0].equals("WALLET")) {
+                int level1 = Integer.parseInt(data[1]);
+                int cost1 = Integer.parseInt(data[2]);
+                int level2 = Integer.parseInt(data[3]);
+                int cost2 = Integer.parseInt(data[4]);
+
+                SwingUtilities.invokeLater(() ->
+                    panel.setWallet(level1, cost1, level2, cost2)
+                );
+
+                continue;
+            }
             if ((data.length == 5 || data.length == 6) && data[0].equals("P")) {
                 int owner = Integer.parseInt(data[1]);
                 double x = Double.parseDouble(data[2]);
