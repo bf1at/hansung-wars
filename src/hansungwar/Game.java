@@ -11,6 +11,8 @@ public class Game {
             window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             window.setResizable(false);
             showMainMenu(window);
+            window.pack();
+            window.setLocationRelativeTo(null);
             window.setVisible(true);
         });
     }
@@ -39,10 +41,8 @@ public class Game {
         client.start();
     }
 
-    // 현재 패널에 맞춰 창 크기와 위치 조정
+    // 화면 전환 시 창 위치를 유지하고 패널만 갱신
     private static void refreshWindow(JFrame window) {
-        window.pack();
-        window.setLocationRelativeTo(null);
         window.revalidate();
         window.repaint();
     }
