@@ -6,29 +6,31 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import javax.swing.*;
 
-// 수업 예제의 ListenNetwork처럼 서버 메시지를 기다리는 스레드
 class GameClient extends Thread {
     private static final String HOST = System.getProperty("hansungwar.host", "3.104.118.77");
     private JFrame window;
     private GamePanel panel;
-    private DataOutputStream dos;
+    private DataOutputStream dos; // 서버 요청 전송용 출력 스트림
     private volatile Socket connectedSocket;
-    private volatile boolean closing = false;
+    private volatile boolean closing = false; // 메뉴 복귀로 인한 연결 종료와 접속 오류 구분
 
+    // 서버 응답을 표시할 창과 게임 패널 지정
     public GameClient(JFrame window, GamePanel panel) {
         this.window = window;
         this.panel = panel;
     }
 
+    // 서버에 접속한 뒤 수신한 메시지를 명령어별로 처리
     @Override
     public void run() {
-        int playerId = 0;
+        int playerId = 0; // 번호를 배정받기 전에는 0 사용
         try (Socket socket = new Socket()) {
             connectedSocket = socket;
             if (closing) {
                 return;
             }
             socket.connect(new InetSocketAddress(HOST, GameServer.PORT), 5000);
+            // 서버 응답 수신용 입력 스트림
             DataInputStream dis = new DataInputStream(socket.getInputStream());
             dos = new DataOutputStream(socket.getOutputStream());
 
@@ -37,6 +39,7 @@ class GameClient extends Thread {
                 if (closing) {
                     break;
                 }
+                // /MORE가 없는 마지막 조각까지 합쳐 원본 메시지 복원
                 if (msg.startsWith("/MORE ")) {
                     StringBuilder parts = new StringBuilder();
                     while (msg.startsWith("/MORE ")) {
@@ -45,7 +48,7 @@ class GameClient extends Thread {
                     }
                     msg = parts.append(msg).toString();
                 }
-                String[] args = msg.split(" ");
+                String[] args = msg.split(" "); // 첫 항목은 명령어, 나머지는 전달할 값
                 if (args[0].equals("/JOIN_OK") && args.length == 2) {
                     playerId = Integer.parseInt(args[1]);
                     showStatus(playerId, "플레이어 " + playerId);
@@ -76,7 +79,7 @@ class GameClient extends Thread {
         }
     }
 
-    /** 메인 메뉴로 돌아갈 때 기존 소켓을 닫아 읽기 스레드를 종료한다. */
+    // 소켓을 닫아 readUTF()에서 대기 중인 수신 스레드 종료
     public void disconnect() {
         closing = true;
         Socket socket = connectedSocket;
@@ -84,12 +87,14 @@ class GameClient extends Thread {
             try {
                 socket.close();
             } catch (IOException e) {
-                // 연결 해제 중 발생하는 예외는 무시
+                // 연결 종료 중 발생한 예외는 무시
             }
         }
     }
 
+    // /STATE에서 기지, 골드, 지갑, 유닛과 투사체 정보를 읽어 화면에 반영
     private void receiveState(String[] args) {
+        // 서버가 매번 전체 상태를 보내므로 기존 목록을 새 목록으로 교체
         ArrayList<Unit> team1 = new ArrayList<>();
         ArrayList<Unit> team2 = new ArrayList<>();
         ArrayList<Projectile> shots = new ArrayList<>();
@@ -164,6 +169,7 @@ class GameClient extends Thread {
         SwingUtilities.invokeLater(() -> panel.setState(team1, team2, base1Hp, base2Hp, shots));
     }
 
+    // 플레이어 번호를 패널에 전달하고 창 제목에 접속 상태 표시
     private void showStatus(int playerId, String message) {
         if (closing) {
             return;
@@ -176,6 +182,7 @@ class GameClient extends Thread {
         });
     }
 
+    // 소환이나 지갑 강화 요청을 서버에 전송
     public void SendMessage(String msg) {
         if (closing || dos == null) {
             return;

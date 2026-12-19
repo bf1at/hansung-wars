@@ -7,24 +7,24 @@ import java.util.HashMap;
 import java.util.Map;
 
 public class GameLogic {
-    private static final long YARN_DELAY_MS = 850; // 한성냥이 투사체 발사 딜레이
+    // 털실을 던지는 동작에 맞춰 발사 시점 조정
+    private static final long YARN_DELAY_MS = 850;
     final Base player1Base = new Base(2, 150);
     final Base player2Base = new Base(723, 150);
     private int nextUnitId = 1;
     public static final int DRAW = -1;
     private int winnerId;
     
-    // 돈 관련 변수
-    int player1Money = 600; // 현재 보유 돈
+    int player1Money = 600;
     int player2Money = 600;
-    int player1MaxMoney = 1200; // 최대 소유가능 돈
+    int player1MaxMoney = 1200;
     int player2MaxMoney = 1200;
-    int player1Income = 50; // 초당 수입
+    int player1Income = 50; // 초당 지급할 골드 설정
     int player2Income = 50;
-    long lastIncomeTime = 0;
-    int player1WalletLevel = 1; // 지갑 레벨
+    long lastIncomeTime = 0; // 마지막 골드 지급 시각을 밀리초로 기록
+    int player1WalletLevel = 1;
     int player2WalletLevel = 1;
-    int player1UpgradeCost = 300; // 지갑 강화 비용
+    int player1UpgradeCost = 300;
     int player2UpgradeCost = 300;
     
     enum GameState {
@@ -32,8 +32,9 @@ public class GameLogic {
         PLAYING,
         GAME_OVER
     }
-    GameState gameState = GameState.WAITING; // 초기 게임상태는 기다림으로 설정
+    GameState gameState = GameState.WAITING;
 
+    // 결과가 없으면 0, 무승부면 -1, 그 외에는 승자 번호 반환
     public int getWinnerId() {
         return winnerId;
     }
@@ -41,10 +42,12 @@ public class GameLogic {
     private final ArrayList<Unit> player2Units = new ArrayList<>();
     private final ArrayList<Projectile> projectiles = new ArrayList<>();
 
+    // 서버가 전송할 투사체 목록을 읽기 전용으로 제공
     List<Projectile> getProjectiles() {
         return Collections.unmodifiableList(projectiles);
     }
 
+    // 경기 상태와 잔액을 확인한 뒤 비용을 차감하고 해당 진영에 유닛 배치
     public boolean spawn(int playerId, int type) {
     	if (gameState != GameState.PLAYING)
     	    return false;
@@ -73,20 +76,23 @@ public class GameLogic {
         return true;
     }
 
+    // 1번 진영의 유닛 목록을 읽기 전용으로 제공
     List<Unit> getPlayer1Units() {
         return Collections.unmodifiableList(player1Units);
     }
 
+    // 2번 진영의 유닛 목록을 읽기 전용으로 제공
     List<Unit> getPlayer2Units() {
         return Collections.unmodifiableList(player2Units);
     }
 
+    // 한 번의 갱신에서 골드 지급, 이동, 전투, 승패 판정 처리
     public void update() {
     	if (gameState != GameState.PLAYING) return;
         long now = System.currentTimeMillis();
-        updateMoney(now); // 1초마다 돈 증가
+        updateMoney(now);
 
-        // 양쪽 이동 대상을 먼저 정한 뒤 움직임
+        // 이동 순서가 결과에 영향을 주지 않도록 양쪽 이동 대상을 먼저 결정
         ArrayList<Unit> movers1 = findMovers(player1Units, player2Units, player2Base, 1);
         ArrayList<Unit> movers2 = findMovers(player2Units, player1Units, player1Base, -1);
 
@@ -97,7 +103,7 @@ public class GameLogic {
             unit.move(-1);
         }
 
-        // 양쪽 피해를 모두 계산한 뒤 체력에 반영
+        // 동시 공격이 가능하도록 양쪽 피해를 모아 한 번에 적용
         Map<GameObject, Double> damage = new HashMap<>();
         projectiles.removeIf(shot -> moveProjectile(shot, damage));
         collectDamage(player1Units, player2Units, player2Base, 1, now, damage);
@@ -123,6 +129,7 @@ public class GameLogic {
         removeDeadUnits(player2Units, now);
     }
 
+    // 전방 사거리 안에서 가장 가까운 적 유닛을 우선 선택하고 없으면 기지 확인
     private GameObject findTarget(Unit unit, List<Unit> enemies, Base enemyBase, int direction) {
         Unit closest = null;
         double closestDistance = Double.POSITIVE_INFINITY;
@@ -131,6 +138,7 @@ public class GameLogic {
                 continue;
             }
 
+            // 진행 방향을 곱해 뒤쪽의 적은 음수 거리로 구분
             double distance = (enemy.center() - unit.center()) * direction;
             if (distance >= 0 && distance <= unit.attackRange && distance < closestDistance) {
                 closest = enemy;
@@ -138,11 +146,10 @@ public class GameLogic {
             }
         }
 
-        // 사거리 안에 적 유닛이 없으면 기지의 앞쪽 벽까지 거리를 확인한다.
         if (closest != null) {
             return closest;
         }
-        double wall = enemyBase.front(direction);
+        double wall = enemyBase.front(direction); // 적 기지에서 공격자와 마주 보는 외벽의 x좌표
         double distance = (wall - unit.center()) * direction;
         if (enemyBase.hp > 0 && distance >= 0 && distance <= unit.attackRange) {
             return enemyBase;
@@ -150,6 +157,7 @@ public class GameLogic {
         return null;
     }
 
+    // 공격 대상이 없고 발사 준비 중이 아닌 생존 유닛 선별
     private ArrayList<Unit> findMovers(List<Unit> allies, List<Unit> enemies, Base enemyBase, int direction) {
         ArrayList<Unit> movers = new ArrayList<>();
         for (Unit unit : allies) {
@@ -161,8 +169,9 @@ public class GameLogic {
         return movers;
     }
 
+    // 투사체를 이동시키고 관통 피해를 계산한 뒤 제거 여부 반환
     private boolean moveProjectile(Projectile shot, Map<GameObject, Double> damage) {
-        double previousX = shot.x;
+        double previousX = shot.x; // 투사체가 한 번에 적을 지나쳐도 충돌을 검사하도록 이동 전 위치 보관
         boolean finished = shot.move();
         if (shot.isPiercing()) {
             List<Unit> enemies = shot.owner == 1 ? player2Units : player1Units;
@@ -175,6 +184,7 @@ public class GameLogic {
         return finished;
     }
 
+    // 투사체가 명중하면 대상별 피해 합계에 추가
     private void collectHit(Projectile shot, GameObject target, double previousX,
                             Map<GameObject, Double> damage) {
         double hit = shot.hitDamage(target, previousX);
@@ -183,6 +193,7 @@ public class GameLogic {
         }
     }
 
+    // 공격 간격에 따라 피해를 누적하거나 투사체 발사 처리
     private void collectDamage(List<Unit> allies, List<Unit> enemies, Base enemyBase,
                                int direction, long now, Map<GameObject, Double> damage) {
         int owner = direction == 1 ? 1 : 2;
@@ -190,7 +201,7 @@ public class GameLogic {
             if (unit.state == Unit.State.DIE) {
                 continue;
             }
-            // 관통탄은 준비 중 대상이 사라져도 원래 방향으로 한 번 발사한다.
+            // 발사 준비 중 대상이 사라져도 원래 방향으로 털실 발사
             if (unit.projectileReadyAtMs != 0) {
                 if (now >= unit.projectileReadyAtMs) {
                     projectiles.add(Projectile.piercingShot(owner, unit));
@@ -204,6 +215,7 @@ public class GameLogic {
                     unit.projectileReadyAtMs = now + YARN_DELAY_MS;
                     continue;
                 }
+                // 꼬꼬꾸꾸는 즉시 피해를 주고 투사체는 화면 효과로만 사용
                 if (unit.type == 4) {
                     double targetX = target == enemyBase ? enemyBase.front(direction) : target.center();
                     projectiles.add(new Projectile(owner, unit.type, unit.center(), unit.y + unit.height - 34, targetX));
@@ -213,6 +225,7 @@ public class GameLogic {
         }
     }
 
+    // 사망 애니메이션을 위해 죽은 유닛을 2초 뒤에 제거
     private void removeDeadUnits(List<Unit> units, long now) {
         for (Unit unit : units) {
             if (unit.state == Unit.State.DIE && unit.removeAtMs == 0) {
@@ -222,6 +235,7 @@ public class GameLogic {
         units.removeIf(unit -> unit.state == Unit.State.DIE && now >= unit.removeAtMs);
     }
     
+    // 1초마다 각 진영의 보유 한도 안에서 골드 지급
     private void updateMoney(long now) {
         if (now - lastIncomeTime >= 1000) {
             player1Money += player1Income;
@@ -236,6 +250,7 @@ public class GameLogic {
         }
     }
     
+    // 잔액과 레벨을 확인하고 지갑의 보유 한도와 초당 수입을 높인 뒤 다음 비용 설정
     public boolean upgradeWallet(int playerId) {
     	if (gameState != GameState.PLAYING)
     	    return false;
@@ -269,6 +284,7 @@ public class GameLogic {
         return true;
     }
     
+    // 대기 상태에서 경기를 시작하고 첫 골드 지급의 기준 시각 설정
     public void startGame() {
         if (gameState != GameState.WAITING)
             return;
@@ -277,6 +293,7 @@ public class GameLogic {
         lastIncomeTime = System.currentTimeMillis();
     }
     
+    // 경기 중 1번 또는 2번 플레이어가 퇴장하면 상대의 승리로 처리
     public void forfeit(int playerId) {
         if (gameState != GameState.PLAYING)
             return;

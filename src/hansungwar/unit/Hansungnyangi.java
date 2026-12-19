@@ -2,8 +2,8 @@ package hansungwar.unit;
 
 import hansungwar.Unit;
 
-// 중거리 마법사
 public class Hansungnyangi extends Unit {
+    // 털실로 여러 적을 관통하는 한성냥이의 능력치와 비용 설정
     public Hansungnyangi() {
         super(2, "Hansungnyangi", 90);
         moveSpeed = 1;

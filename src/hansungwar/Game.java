@@ -4,6 +4,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 public class Game {
+    // 게임 창을 생성하고 메인 메뉴 표시
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             JFrame window = new JFrame("Hansung War");
@@ -14,21 +15,20 @@ public class Game {
         });
     }
 
-    /** 시작 화면을 매번 새로 열어 재경기를 선택할 수 있도록 한다. */
+    // 게임 시작 버튼을 새 경기와 연결하고 메인 메뉴 표시
     private static void showMainMenu(JFrame window) {
         window.setTitle("Hansung War");
         window.setContentPane(new MainMenuPanel(() -> startGame(window)));
         refreshWindow(window);
     }
 
-    /** 기존 시작 방식과 서버 연결 코드를 유지한다. */
+    // 전투 화면과 통신 객체를 연결하고 서버 접속 시작
     private static void startGame(JFrame window) {
         GamePanel panel = new GamePanel();
         GameClient client = new GameClient(window, panel);
         panel.setClient(client);
         panel.setReturnToMenuAction(() -> {
-            // 메뉴로 돌아가기 전에 기존 서버 연결을 종료해야
-            // 서버에서 이전 플레이어가 남아 있는 문제를 줄일 수 있다.
+            // 서버가 퇴장을 처리할 수 있도록 메뉴 복귀 전에 연결 종료
             client.disconnect();
             showMainMenu(window);
         });
@@ -39,6 +39,7 @@ public class Game {
         client.start();
     }
 
+    // 현재 패널에 맞춰 창 크기와 위치 조정
     private static void refreshWindow(JFrame window) {
         window.pack();
         window.setLocationRelativeTo(null);

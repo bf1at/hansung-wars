@@ -14,16 +14,13 @@ import java.util.Set;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
-/**
- * UI-only sprite player. Reads Unit.State; never modifies Unit or combat logic.
- * Sprite sheets: 4 columns, 2 rows (8 frames); Hansungnyangi ATTACK 4x3 (12 frames).
- */
 public final class UnitSpriteRenderer {
-    private static final long FRAME_MS = 125L; // 8 FPS
+    private static final long FRAME_MS = 125L;
     private final Map<String, EnumMap<Unit.State, Sheet>> sprites = new HashMap<>();
-    // GameClient rebuilds Unit instances from /STATE: key tracks by server unit id, not Java object identity.
+    // 매번 유닛 객체가 새로 생성되므로 진영과 유닛 ID로 애니메이션을 이어서 재생
     private final Map<String, Track> tracks = new HashMap<>();
 
+    // 캐릭터별로 각 동작의 스프라이트 시트 등록
     public UnitSpriteRenderer() {
         register("Sangsangbugi", "IDLE", 4, 2);
         register("Sangsangbugi", "MOVE", 4, 2);
@@ -41,9 +38,9 @@ public final class UnitSpriteRenderer {
         register("Kokko_Kkukkuk", "MOVE", 4, 2);
         register("Kokko_Kkukkuk", "ATTACK", 4, 2);
         register("Kokko_Kkukkuk", "DIE", 4, 2);
-        // Missing animations deliberately use an existing sprite as a placeholder.
     }
 
+    // 이미지 크기를 검사하고 캐릭터와 동작별로 프레임 배치 저장
     private void register(String character, String stateName, int cols, int rows) {
         String path = "/hansungwar/sprites/" + character + "_" + stateName + ".png";
         URL url = getClass().getResource(path);
@@ -64,15 +61,17 @@ public final class UnitSpriteRenderer {
         }
     }
 
-    /** Draws animation fitted to a rectangle whose bottom touches the unit's feet. */
+    // 좌우 반전 없이 기본 방향으로 유닛 표시
     public boolean draw(Graphics2D g, Unit unit, String character, long nowMs) {
         return draw(g, unit, character, nowMs, false, 0);
     }
 
+    // 좌우 반전 여부를 지정해 유닛 표시
     public boolean draw(Graphics2D g, Unit unit, String character, long nowMs, boolean flip) {
         return draw(g, unit, character, nowMs, flip, 0);
     }
 
+    // 진영과 유닛별로 현재 프레임을 계산해 화면에 표시하고 성공 여부 반환
     public boolean draw(Graphics2D g, Unit unit, String character, long nowMs,
                         boolean flip, int playerId) {
         EnumMap<Unit.State, Sheet> versions = sprites.get(character);
@@ -90,7 +89,7 @@ public final class UnitSpriteRenderer {
             track = new Track(state, nowMs, unit.lastAttackTimeMs);
             tracks.put(key, track);
         }
-        // A new ATTACK is detected even if Unit.state remains ATTACK between hits.
+        // 연속 공격 중에는 상태가 같아도 공격 시각이 바뀌면 동작을 다시 시작
         boolean newAttack = state == Unit.State.ATTACK
                 && unit.lastAttackTimeMs != track.lastAttackTimeMs;
         if (track.previousState != state || newAttack) {
@@ -101,20 +100,22 @@ public final class UnitSpriteRenderer {
 
         long elapsed = Math.max(0L, nowMs - track.startTimeMs);
         int index = (int) Math.min(Integer.MAX_VALUE, elapsed / FRAME_MS);
+        // 대기와 이동은 반복하고 공격과 사망은 마지막 프레임 유지
         if (state == Unit.State.IDLE || state == Unit.State.MOVE) {
-            index %= sheet.count(); // continuously repeat
+            index %= sheet.count();
         } else {
-            index = Math.min(index, sheet.count() - 1); // ATTACK / DIE: play once, hold last
+            index = Math.min(index, sheet.count() - 1);
         }
 
         int frameW = sheet.image.getWidth() / sheet.cols;
         int frameH = sheet.image.getHeight() / sheet.rows;
-        int srcX = (index % sheet.cols) * frameW;
+        int srcX = (index % sheet.cols) * frameW; // 원본 시트에서 프레임의 왼쪽 위 좌표
         int srcY = (index / sheet.cols) * frameH;
 
-        // Unit logical hitbox stays 40x40, only artwork is larger.
+        // 충돌 영역은 유지하고 그림의 발 위치만 지면에 맞춰 조정
         int drawW = displayHeight(character);
         int drawH = displayHeight(character);
+        // 화면에서 그림의 왼쪽 위 좌표
         int destX = (int) Math.round(unit.center() - drawW / 2.0);
         int destY = (int) Math.round(unit.y + unit.height - drawH);
         if (flip) {
@@ -127,19 +128,20 @@ public final class UnitSpriteRenderer {
         return true;
     }
 
-    /** Visual sprite height; used by the UI health bar to sit above the artwork. */
+    // 체력 막대 위치를 계산할 때 사용할 캐릭터의 표시 높이 반환
     public int displayHeight(String character) {
         return "Kokko_Kkukkuk".equals(character) ? 80 : 68;
     }
 
-    /** Keep animation progress for reconstructed /STATE snapshots, and discard units no longer present. */
+    // 양쪽 유닛 목록에 남아 있는 유닛의 애니메이션 기록만 유지
     public void retainUnits(List<Unit> team1, List<Unit> team2) {
-        Set<String> alive = new HashSet<>();
+        Set<String> alive = new HashSet<>(); // 서버 목록에서 제거되기 전까지 사망 동작 중인 유닛도 유지
         for (Unit unit : team1) alive.add("1:" + unit.id);
         for (Unit unit : team2) alive.add("2:" + unit.id);
         tracks.keySet().retainAll(alive);
     }
 
+    // 해당 유닛 ID의 애니메이션 기록을 양쪽 진영에서 삭제
     public void forget(Unit unit) {
         tracks.remove("1:" + unit.id);
         tracks.remove("2:" + unit.id);
@@ -149,6 +151,7 @@ public final class UnitSpriteRenderer {
         Unit.State previousState;
         long startTimeMs;
         long lastAttackTimeMs;
+        // 애니메이션 시작 시각과 이전 상태 및 공격 시각 기록
         Track(Unit.State state, long startMs, long lastAttack) {
             previousState = state;
             startTimeMs = startMs;
@@ -159,11 +162,14 @@ public final class UnitSpriteRenderer {
     private static final class Sheet {
         final BufferedImage image;
         final int cols, rows;
+        // 스프라이트 이미지와 프레임의 열 및 행 수 저장
         Sheet(BufferedImage image, int cols, int rows) {
             this.image = image;
             this.cols = cols;
             this.rows = rows;
         }
+
+        // 이미지 한 장에 포함된 전체 프레임 수 계산
         int count() { return cols * rows; }
     }
 }

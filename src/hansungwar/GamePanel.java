@@ -10,15 +10,13 @@ import javax.swing.border.LineBorder;
 import java.util.ArrayList;
 import java.util.List;
 
-
 public class GamePanel extends JPanel {
 	
     private final JButton[] spawnButtons = new JButton[4];
     private GameClient client;
     private int winnerId;
     private int localPlayerId;
-    // 서버 판정 결과는 GameClient가 onGameOver()로 전달한다.
-    private boolean gameFinished = false;
+    private boolean gameFinished = false; // 결과 화면이 여러 번 열리는 것 방지
     private Runnable returnToMenuAction;
     private JPanel gameOverOverlay;
     private JPanel inGameMenuOverlay;
@@ -35,41 +33,38 @@ public class GamePanel extends JPanel {
     private final UnitSpriteRenderer spriteRenderer = new UnitSpriteRenderer();
     private JButton btnWallet;
 
-    // 한성냥이(유닛 타입 2) 털실 투사체: 4열 x 1행 시트
+    // 털실과 달걀 이미지는 가로로 배치된 네 프레임 사용
     private final BufferedImage catYarnSheet = loadProjectileSprite("Hansungnyangi_PROJECTILE.png");
     private static final int YARN_FRAME_COUNT = 4;
-    private static final int YARN_FRAME_MS = 125; // 8FPS
+    private static final int YARN_FRAME_MS = 125;
     private static final int YARN_DRAW_SIZE = 34;
 
-    // 꼬꾸(유닛 타입 4) 계란 투사체: 4열 x 1행, 8FPS
     private final BufferedImage kokkoEggSheet = loadProjectileSprite("Kokko_Kkukkuk_PROJECTILE.png");
     private static final int EGG_FRAME_COUNT = 4;
     private static final int EGG_FRAME_MS = 125;
     private static final int EGG_DRAW_SIZE = 42;
 
-    // UI 버튼 배치 (기존 UI 버전 설정)
     private static final int BUTTON_SIZE = 90;
     private static final int BUTTON_Y = 20;
 
-    // HUD 임시 표시값 (실제 재화/성 HP 시스템을 연동할 때 교체)
     private int currentMoney = 600;
     private int maxMoney = 1200;
     private int walletUpgradeCost = 300;
     private int walletLevel = 1;
 
-    // 건물 스프라이트: 이미지가 아직 없어도 실행되도록 선택적 로딩
     private final Image sangsangHallImage = loadSceneImage("SangsangHall.png");
     private final Image futureHallImage = loadSceneImage("FutureHall.png");
 
     private boolean isPlaying = false;
 
+    // 전투 화면에 버튼과 메뉴를 배치하고 서버 요청 연결
     public GamePanel() {
     	
         setLayout(null);
         setPreferredSize(new Dimension(900, 600));
         
-        // 하단 UI 패널
         JPanel panel = new JPanel() {
+            // 하단 버튼 뒤에 소환 영역과 지갑 정보 표시
             @Override
             protected void paintComponent(Graphics g) {
                 super.paintComponent(g);
@@ -82,7 +77,6 @@ public class GamePanel extends JPanel {
         panel.setBounds(0, 465, 900, 135);
         add(panel);
 
-        // 1. 지갑 강화 버튼
         btnWallet = createImageButton(
                 "MoneyUP",
                 38, 7, 100
@@ -90,35 +84,30 @@ public class GamePanel extends JPanel {
         btnWallet.setEnabled(false);
         panel.add(btnWallet);
 
-        // 2. 상상부기 버튼
         JButton btnSangsang = createImageButton(
                 "Sangsangbugi",
                 248, BUTTON_Y, BUTTON_SIZE
         );
         panel.add(btnSangsang);
 
-        // 3. 한성냥이 버튼
         JButton btnCat = createImageButton(
                 "Hansungnyangi",
                 363, BUTTON_Y, BUTTON_SIZE
         );
         panel.add(btnCat);
 
-        // 4. 상찌 버튼
         JButton btnFrog = createImageButton(
                 "Sangjji",
                 478, BUTTON_Y, BUTTON_SIZE
         );
         panel.add(btnFrog);
 
-        // 5. 꼬꼬&꾸꾸 버튼
         JButton btnChicken = createImageButton(
                 "Kokko_Kkukkuk",
                 593, BUTTON_Y, BUTTON_SIZE
         );
         panel.add(btnChicken);
 
-        // 멀티플레이 게임 메뉴: 서버 게임을 멈추지 않고 메뉴 UI만 표시한다.
         pauseButton = createPauseButton();
         pauseButton.setBounds(827, 12, 60, 60);
         pauseButton.setToolTipText("게임 메뉴 열기");
@@ -133,6 +122,7 @@ public class GamePanel extends JPanel {
         spawnButtons[1] = btnCat;
         spawnButtons[2] = btnFrog;
         spawnButtons[3] = btnChicken;
+        // 소환 버튼 순서를 서버의 유닛 종류 번호에 맞춰 설정
         for (int i = 0; i < spawnButtons.length; i++) {
             int type = i + 1;
             spawnButtons[i].setEnabled(false);
@@ -141,19 +131,19 @@ public class GamePanel extends JPanel {
             JLabel price = new JLabel(Unit.create(type).cost + "원", SwingConstants.CENTER);
             price.setForeground(Color.WHITE);
             price.setFont(new Font("Dialog", Font.BOLD, 12));
-            // 한성냥이 이미지의 가격 칸이 다른 버튼보다 2px 높다.
+            // 가격 칸이 높은 한성냥이 버튼만 글자를 2px 위에 배치
             int priceY = spawnButtons[i] == btnCat ? 59 : 61;
             price.setBounds(0, priceY, BUTTON_SIZE, 18);
             spawnButtons[i].setLayout(null);
             spawnButtons[i].add(price);
         }
 
-        // 메뉴 오버레이보다 승패 결과 오버레이를 위에 배치한다.
         createInGameMenuOverlay();
         createWaitingOverlay();
         createGameOverOverlay();
     }
 
+    // 플레이어 번호를 저장하고 소환 버튼 사용 여부 설정
     void setPlayerId(int playerId) {
         localPlayerId = playerId;
         if (playerId == 0) {
@@ -166,17 +156,17 @@ public class GamePanel extends JPanel {
         }
     }
 
+    // 서버의 승자 번호를 내 번호와 비교해 경기 결과 표시
     void onGameOver(int playerId, int winnerId) {
         if (gameFinished) {
-            return; // 서버가 종료 메시지를 중복 전송해도 결과 화면은 한 번만 표시
+            return;
         }
         this.winnerId = winnerId;
         gameFinished = true;
         showWaiting(false);
-        // 게임 종료 메시지가 오면 열려 있던 메뉴를 닫고 결과 화면을 최우선 표시.
         inGameMenuOverlay.setVisible(false);
         pauseButton.setEnabled(false);
-        setPlayerId(playerId); // 게임 종료 후 소환 버튼 비활성화
+        setPlayerId(playerId);
 
         final String title;
         final String subtitle;
@@ -195,7 +185,7 @@ public class GamePanel extends JPanel {
                 subtitle = "패배했습니다.";
                 titleColor = new Color(255, 160, 160);
             }
-        } else { // 3번 이후는 관전자
+        } else { // 3번부터는 관전자로 처리
             title = "GAME OVER";
             subtitle = "플레이어 " + winnerId + " 승리";
             titleColor = new Color(212, 234, 255);
@@ -208,12 +198,12 @@ public class GamePanel extends JPanel {
         gameOverOverlay.repaint();
     }
 
-    /** Game.java에서 메인 메뉴로 돌아갈 동작을 전달한다. */
+    // 메인 메뉴로 돌아갈 때 실행할 동작 등록
     void setReturnToMenuAction(Runnable action) {
         returnToMenuAction = action;
     }
 
-    /** 메뉴 버튼을 눌러도 서버·유닛 상태는 계속 갱신한다. 로컬 메뉴 UI만 켜고 끈다. */
+    // 전투를 중단하지 않고 게임 메뉴의 표시 여부만 전환
     private void toggleInGameMenu() {
         if (gameFinished || inGameMenuOverlay == null) {
             return;
@@ -222,9 +212,10 @@ public class GamePanel extends JPanel {
         inGameMenuOverlay.repaint();
     }
 
-    /** 기존 게임을 가리는 반투명 메뉴. 일시정지 기능을 서버에 전송하지 않는다. */
+    // 대기 화면과 게임 메뉴가 공통으로 사용할 배경 패널 생성
     private JPanel createMenuBackground() {
         JPanel overlay = new JPanel(null) {
+            // 전투 화면을 어둡게 하고 메뉴 영역 표시
             @Override
             protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -249,11 +240,12 @@ public class GamePanel extends JPanel {
         overlay.setOpaque(false);
         overlay.setBounds(0, 0, 900, 600);
         overlay.setVisible(false);
-        // 메뉴 밖을 클릭해도 아래 소환 버튼이 눌리지 않도록 마우스 입력을 차단한다.
+        // 메뉴 뒤의 소환 버튼까지 클릭이 전달되지 않도록 차단
         overlay.addMouseListener(new java.awt.event.MouseAdapter() {});
         return overlay;
     }
 
+    // 접속 인원과 메뉴 복귀 버튼이 있는 대기 화면 구성
     private void createWaitingOverlay() {
         waitingOverlay = createMenuBackground();
 
@@ -286,6 +278,7 @@ public class GamePanel extends JPanel {
         setComponentZOrder(waitingOverlay, 0);
     }
 
+    // 대기 여부에 따라 대기 화면과 게임 메뉴 버튼 제어
     private void showWaiting(boolean waiting) {
         if (waitingOverlay.isVisible() == waiting) {
             return;
@@ -295,6 +288,7 @@ public class GamePanel extends JPanel {
         waitingOverlay.setVisible(waiting);
     }
 
+    // 경기 중 열 수 있는 메뉴와 각 버튼의 동작 설정
     private void createInGameMenuOverlay() {
         inGameMenuOverlay = createMenuBackground();
 
@@ -318,20 +312,20 @@ public class GamePanel extends JPanel {
         returnToMenu.addActionListener(e -> {
             inGameMenuOverlay.setVisible(false);
             if (returnToMenuAction != null) {
-                // Game.java에서 GameClient.disconnect() 후 메인 메뉴 화면으로 전환한다.
                 returnToMenuAction.run();
             }
         });
         inGameMenuOverlay.add(returnToMenu);
 
         JButton settings = createMenuActionButton("설정 (준비 중)", 387);
-        settings.setEnabled(false); // 실제 설정 기능은 아직 구현하지 않음
+        settings.setEnabled(false);
         inGameMenuOverlay.add(settings);
 
         add(inGameMenuOverlay);
         setComponentZOrder(inGameMenuOverlay, 0);
     }
 
+    // 메뉴에서 공통으로 사용할 버튼의 모양과 위치 설정
     private JButton createMenuActionButton(String label, int y) {
         JButton button = new JButton(label);
         button.setFont(new Font("Dialog", Font.BOLD, 17));
@@ -343,16 +337,16 @@ public class GamePanel extends JPanel {
         return button;
     }
 
-    /** 게임 화면 위에 나타나는 결과창. 기존 전투, HUD, 스프라이트는 수정하지 않는다. */
+    // 경기 결과와 메뉴 복귀 버튼을 표시할 패널 생성
     private void createGameOverOverlay() {
         gameOverOverlay = new JPanel(null) {
+            // 결과 창이 눈에 띄도록 배경과 테두리 표시
             @Override
             protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
                 try {
                     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                             RenderingHints.VALUE_ANTIALIAS_ON);
-                    // 게임 화면을 희미하게 가려 결과를 강조한다.
                     g.setColor(new Color(4, 22, 47, 178));
                     g.fillRect(0, 0, getWidth(), getHeight());
                     g.setPaint(new GradientPaint(250, 162, new Color(36, 104, 165),
@@ -405,13 +399,15 @@ public class GamePanel extends JPanel {
         gameOverOverlay.add(backButton);
 
         add(gameOverOverlay);
-        setComponentZOrder(gameOverOverlay, 0); // HUD와 소환 버튼 위에 표시
+        setComponentZOrder(gameOverOverlay, 0);
     }
 
+    // 버튼 요청을 전송할 클라이언트 연결
     void setClient(GameClient client) {
         this.client = client;
     }
 
+    // 수신한 전투 상태로 화면을 갱신하고 사라진 유닛의 애니메이션 기록 정리
     void setState(List<Unit> team1, List<Unit> team2, double base1Hp, double base2Hp,
                   List<Projectile> shots) {
         projectiles = shots;
@@ -422,14 +418,14 @@ public class GamePanel extends JPanel {
         spriteRenderer.retainUnits(team1, team2);
         repaint();
     }
-    // 이미지 버튼 생성
+
+    // 기본, 눌림, 비활성 상태별 이미지로 버튼 구성
     private JButton createImageButton(
             String name, int x, int y, int size) {
 
         String normal = name + "_Enabled.png";
         String disabled = name + "_Disabled.png";
 
-        // 모든 버튼 공통 이름 규칙
         String pressed = name + "_Pressed.png";
 
         ImageIcon normalIcon = loadIcon(normal, size);
@@ -443,7 +439,6 @@ public class GamePanel extends JPanel {
         button.setPressedIcon(pressedIcon);
         button.setDisabledIcon(disabledIcon);
 
-        // 기본 Swing 버튼 테두리 제거
         button.setBorderPainted(false);
         button.setContentAreaFilled(false);
         button.setFocusPainted(false);
@@ -452,7 +447,7 @@ public class GamePanel extends JPanel {
         return button;
     }
 
-    // PNG 불러오기 + 크기 조절
+    // 버튼 이미지를 지정한 크기의 아이콘으로 변환
     private ImageIcon loadIcon(String fileName, int size) {
 
         String path = "/hansungwar/images/" + fileName;
@@ -477,25 +472,26 @@ public class GamePanel extends JPanel {
         return new ImageIcon(scaled);
     }
 
-    // 추후 GameLogic 등 실제 재화 관리 코드에서 HUD를 갱신할 때 호출
+    // 보유 골드와 최대 보유량을 화면에 반영
     public void setMoneyInfo(int current, int max) {
         maxMoney = Math.max(1, max);
         currentMoney = Math.max(0, Math.min(current, maxMoney));
         repaint();
     }
 
+    // 하단 패널의 지갑 강화 비용 갱신
     public void setWalletUpgradeCost(int cost) {
         walletUpgradeCost = Math.max(0, cost);
         repaint();
-        // 하단 패널은 별도의 Swing 컴포넌트이므로 따로 갱신
         if (bottomTrayPanel != null) {
             bottomTrayPanel.repaint();
         }
     }
 
-    // 이미지 없이 직접 그리는 일시정지 버튼 (현재는 UI만)
+    // 전투 중 게임 메뉴를 여는 버튼 생성
     private JButton createPauseButton() {
         JButton button = new JButton() {
+            // 메뉴 버튼에 일시정지 모양의 아이콘 표시
             @Override
             protected void paintComponent(Graphics graphics) {
                 Graphics2D g = (Graphics2D) graphics.create();
@@ -521,12 +517,11 @@ public class GamePanel extends JPanel {
         return button;
     }
 
-    // 화면에 요소 그리기
+    // 배경과 기지 위에 유닛, 투사체, 골드 정보 표시
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
 
-        // 배경/성은 유닛보다 먼저 그려야 유닛이 앞쪽에 표시됨
         Graphics2D scene = (Graphics2D) g.create();
         try {
             drawBattlefield(scene);
@@ -551,7 +546,7 @@ public class GamePanel extends JPanel {
         }
     }
 
-    // 그래픽 리소스가 없어도 게임이 실행되도록 선택적으로 불러온다.
+    // 투사체 애니메이션에 사용할 이미지 로드
     private BufferedImage loadProjectileSprite(String fileName) {
         URL url = getClass().getResource("/hansungwar/sprites/" + fileName);
         if (url == null) {
@@ -566,16 +561,14 @@ public class GamePanel extends JPanel {
         }
     }
 
-    // Projectile의 충돌/속도/피해량은 수정하지 않고 위치와 타입만 사용한다.
+    // 서버가 보낸 위치에 투사체 종류별 애니메이션 표시
     private void drawProjectile(Graphics2D g, Projectile shot, long nowMs) {
-        // 네트워크가 전달한 투사체의 타입 4는 꼬꾸의 계란으로 표시.
-        // 이동 / 피해 / 관통 판정은 서버 데이터를 그대로 사용한다.
         if (shot.unitType == 4 && kokkoEggSheet != null
                 && kokkoEggSheet.getWidth() % EGG_FRAME_COUNT == 0) {
             int frameWidth = kokkoEggSheet.getWidth() / EGG_FRAME_COUNT;
             int frameHeight = kokkoEggSheet.getHeight();
             int index = (int) ((nowMs / EGG_FRAME_MS) % EGG_FRAME_COUNT);
-            int sx = index * frameWidth;
+            int sx = index * frameWidth; // 원본 이미지에서 현재 프레임이 시작되는 x좌표
             int cx = (int) Math.round(shot.x);
             int cy = (int) Math.round(shot.y);
 
@@ -599,7 +592,7 @@ public class GamePanel extends JPanel {
             int frameWidth = catYarnSheet.getWidth() / YARN_FRAME_COUNT;
             int frameHeight = catYarnSheet.getHeight();
             int index = (int) ((nowMs / YARN_FRAME_MS) % YARN_FRAME_COUNT);
-            int sx = index * frameWidth;
+            int sx = index * frameWidth; // 원본 이미지에서 현재 프레임이 시작되는 x좌표
             int cx = (int) Math.round(shot.x);
             int cy = (int) Math.round(shot.y);
 
@@ -618,30 +611,28 @@ public class GamePanel extends JPanel {
             return;
         }
 
-        // 그 외 투사체는 기존 임시 사각형을 유지한다.
         g.setColor(shot.unitType == 2 ? Color.RED : Color.BLUE);
         g.fillRect((int) shot.x - 4, (int) shot.y - 4, 8, 8);
     }
 
-    // 게임 이동/공격 판정은 수정하지 않고 시각적 표현만 스프라이트로 변경
+    // 진영에 맞는 방향으로 유닛을 그리고 체력 막대 색상 결정
     private void drawActor(Graphics2D g, Unit unit, int playerId, long nowMs) {
         Color teamColor = playerId == 1 ? Color.BLUE : Color.RED;
         String character = unit.spriteName;
         if (character == null) {
             character = playerId == 1 ? "Hansungnyangi" : "Sangsangbugi";
         }
-        // 1팀은 상상부기만 반전하고 2팀은 그 반대로 그린다.
+        // 상상부기만 원본 방향이 반대여서 좌우 반전 기준을 다르게 적용
         boolean flip = character.equals("Sangsangbugi");
         if (playerId == 2) {
             flip = !flip;
         }
         boolean spriteVisible = spriteRenderer.draw(g, unit, character, nowMs, flip, playerId);
         if (!spriteVisible) {
-            // 자산이 없거나 서버가 만든 미지정 유닛은 기존 테스트 사각형 유지
             g.setColor(teamColor);
             g.fillRect((int)unit.x, (int)unit.y, (int)unit.width, (int)unit.height);
         }
-        // 스프라이트를 실제로 표시한 경우 그 크기에 맞춰 체력바를 띄운다.
+        // 충돌 영역 대신 실제 그림 높이에 맞춰 체력 막대 위치 계산
         int visualHeight = spriteVisible ? spriteRenderer.displayHeight(character)
                 : (int) Math.ceil(unit.height);
         Color barColor = teamColor;
@@ -651,31 +642,28 @@ public class GamePanel extends JPanel {
         drawHealthBar(g, unit, visualHeight, barColor);
     }
 
-    // 화면용 이미지. 성 스프라이트가 없으면 기본 도형으로 대신 표시
+    // 기지 이미지를 찾지 못하면 대체 도형을 그릴 수 있도록 null 반환
     private Image loadSceneImage(String fileName) {
         URL url = getClass().getResource("/hansungwar/images/" + fileName);
         return url == null ? null : new ImageIcon(url).getImage();
     }
 
-    // 900 x 465 전투 구역의 임시 배경과 성
+    // 전장 배경과 양쪽 기지 표시
     private void drawBattlefield(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                 RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-        // 하늘
         g.setPaint(new GradientPaint(0, 0, new Color(166, 216, 252),
                 0, 455, new Color(236, 245, 255)));
         g.fillRect(0, 0, 900, 465);
 
-        // 구름
         g.setColor(new Color(255, 255, 255, 196));
         cloud(g, 148, 98, 1.0);
         cloud(g, 475, 127, 0.75);
         cloud(g, 743, 81, 1.1);
 
-        // 멀리 있는 대학 건물 실루엣
         g.setColor(new Color(148, 190, 218, 100));
         for (int x = 0; x < 900; x += 85) {
             int y = 304 + (x % 3) * 10;
@@ -686,7 +674,7 @@ public class GamePanel extends JPanel {
         g.fillOval(290, 358, 420, 115);
         g.fillOval(610, 340, 400, 135);
 
-        // 지면: 유닛의 발(y=465)에 맞춤
+        // 지면 높이를 유닛의 발 위치에 맞춰 설정
         g.setColor(new Color(94, 178, 113));
         g.fillRect(0, 435, 900, 30);
         g.setColor(new Color(65, 145, 92));
@@ -696,7 +684,6 @@ public class GamePanel extends JPanel {
         g.setColor(new Color(202, 175, 124));
         g.drawLine(0, 458, 900, 458);
 
-        // 좌측 상상관, 우측 미래관 (미래관 그림이 없으면 임시 건물)
         if (sangsangHallImage != null) {
             g.drawImage(sangsangHallImage, 2, 257, 190, 196, null);
         } else {
@@ -711,7 +698,6 @@ public class GamePanel extends JPanel {
         healthHud(g, 16, 220, new Color(49, 130, 217), "상상관", player1BaseHp);
         healthHud(g, 707, 260, new Color(224, 101, 112), "미래관", player2BaseHp);
 
-        // 좌상단 보유 재화 HUD (실제 재화 시스템 연결 전 임시 값)
         drawMoneyHud(g);
 
         g.setColor(new Color(8, 42, 84, 220));
@@ -721,14 +707,13 @@ public class GamePanel extends JPanel {
         g.drawString("한성대전쟁", 400, 42);
     }
 
-    // 좌상단 돈 표시: 버튼 트레이와 어울리는 남색 배경 및 금색 코인 장식
+    // 현재 골드와 보유 한도를 화면 왼쪽 위에 표시
     private void drawMoneyHud(Graphics2D g) {
         int x = 16;
         int y = 17;
         int w = 266;
         int h = 52;
 
-        // 패널 바탕과 파란 테두리
         g.setPaint(new GradientPaint(x, y, new Color(36, 99, 155),
                 x, y + h, new Color(9, 47, 95)));
         g.fillRoundRect(x, y, w, h, 18, 18);
@@ -736,7 +721,6 @@ public class GamePanel extends JPanel {
         g.setStroke(new BasicStroke(2));
         g.drawRoundRect(x + 1, y + 1, w - 3, h - 3, 18, 18);
 
-        // 작은 코인 장식
         g.setColor(new Color(255, 186, 12));
         g.fillOval(x + 13, y + 12, 29, 29);
         g.setColor(new Color(255, 230, 105));
@@ -748,7 +732,7 @@ public class GamePanel extends JPanel {
         String moneyText = "돈 " + currentMoney + "/" + maxMoney + "원";
         int fontSize = 20;
         g.setFont(new Font("Dialog", Font.BOLD, fontSize));
-        // 숫자가 커져도 패널 바깥으로 벗어나지 않도록 글씨 크기 자동 조정
+        // 금액이 표시 영역을 넘으면 글자 크기 축소
         while (g.getFontMetrics().stringWidth(moneyText) > w - 62 && fontSize > 13) {
             fontSize--;
             g.setFont(new Font("Dialog", Font.BOLD, fontSize));
@@ -761,6 +745,7 @@ public class GamePanel extends JPanel {
         g.drawString(moneyText, x + 52, textY);
     }
 
+    // 지정한 위치와 크기에 구름 표시
     private void cloud(Graphics2D g, int x, int y, double scale) {
         int w = (int) (100 * scale);
         int h = (int) (36 * scale);
@@ -768,6 +753,7 @@ public class GamePanel extends JPanel {
         g.fillOval(x + w / 5, y - h / 2, w / 2, h * 2);
     }
 
+    // 기지 이름과 남은 체력 비율 표시
     private void healthHud(Graphics2D g, int x, int y, Color barColor, String label, double hp) {
         g.setColor(new Color(7, 40, 77, 215));
         g.fillRoundRect(x, y, 178, 45, 18, 18);
@@ -781,6 +767,7 @@ public class GamePanel extends JPanel {
         g.fillRoundRect(x + 14, y + 26, remainingWidth, 7, 7, 7);
     }
 
+    // 기지 이미지가 없을 때 기본 도형으로 건물 표시
     private void placeholderBase(Graphics2D g, int x, int y, Color main, String label) {
         g.setColor(new Color(13, 49, 91));
         g.fillRoundRect(x, y, 122, 128, 13, 13);
@@ -799,7 +786,7 @@ public class GamePanel extends JPanel {
         g.drawString(label, x + 35, y + 106);
     }
 
-    // 기존 버튼의 좌표와 클릭 동작은 유지하고, 뒤쪽 장식 틀만 그린다.
+    // 소환 버튼 주변의 틀과 지갑 레벨 및 강화 비용 표시
     private void drawBottomTray(Graphics2D g) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                 RenderingHints.VALUE_ANTIALIAS_ON);
@@ -818,12 +805,11 @@ public class GamePanel extends JPanel {
         g.drawRoundRect(22, 8, 124, 120, 20, 20);
         g.drawRoundRect(235, 8, 471, 120, 20, 20);
 
-        // 지갑 강화 버튼 설명은 하단 UI 틀 안에 충분히 들어오도록 배치
         g.setFont(new Font("Dialog", Font.BOLD, 11));
         String walletText = walletLevel >= 5
                 ? "Lv.5 / MAX"
                 : "Lv." + walletLevel + " / UP " + walletUpgradeCost + "원";
-        FontMetrics fm = g.getFontMetrics();
+        FontMetrics fm = g.getFontMetrics(); // 지갑 문구를 가운데 맞추기 위해 글자 너비 측정
         int textX = 84 - fm.stringWidth(walletText) / 2;
         g.setColor(new Color(255, 90, 80));
         g.drawString(walletText, textX, 125);
@@ -833,10 +819,10 @@ public class GamePanel extends JPanel {
         g.drawString("유닛 소환", 439, 124);
     }
 
+    // 남은 체력 비율에 맞춰 유닛 머리 위에 체력 막대 표시
     private void drawHealthBar(Graphics g, Unit unit, int visualHeight, Color teamColor) {
         int width = 35;
         int x = (int) (unit.center() - width / 2.0);
-        // 유닛 발 위치를 기준으로 이미지 상단보다 12px 위에 체력바를 배치.
         int spriteTop = (int) Math.round(unit.y + unit.height - visualHeight);
         int y = spriteTop - 12;
         int remainingWidth = (int) (width * Math.max(0, unit.hp) / unit.maxHp);
@@ -848,6 +834,7 @@ public class GamePanel extends JPanel {
         g.fillRect(x, y, remainingWidth, 4);
     }
     
+    // 양쪽 골드 정보 중 내 진영의 값만 선택해 표시
     void setMoney(int money1, int max1, int money2, int max2) {
         if (localPlayerId == 1) {
             setMoneyInfo(money1, max1);
@@ -856,6 +843,7 @@ public class GamePanel extends JPanel {
         }
     }
     
+    // 내 지갑 레벨과 강화 비용을 반영하고 강화 가능 여부 설정
     void setWallet(int level1, int cost1, int level2, int cost2) {
         if (localPlayerId == 1) {
             walletLevel = level1;
@@ -869,6 +857,7 @@ public class GamePanel extends JPanel {
         btnWallet.setEnabled(isPlaying && walletLevel < 5 && winnerId == 0);
     }
     
+    // 경기 상태에 따라 대기 화면과 소환 및 강화 버튼 제어
     void setGameState(String state) {
         isPlaying = state.equals("PLAYING");
         showWaiting(state.equals("WAITING") && localPlayerId > 0 && !gameFinished);

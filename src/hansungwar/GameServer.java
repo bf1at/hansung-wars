@@ -14,12 +14,14 @@ public class GameServer {
     private JTextArea log;
 
     private ServerSocket socket;
+    // 접속자 목록을 플레이어 번호순으로 유지
     private Vector<UserService> userVec = new Vector<>();
-    private String finalState;
+    private String finalState; // 경기 종료 후 접속한 사용자에게 보낼 마지막 상태 저장
     private String gameOverMessage;
     
     private Timer timer;
 
+    // 로컬 서버를 시작하고 접속 기록을 확인할 관리 창 표시
     private void showWindow() {
         JFrame window = new JFrame("Hansung War Server");
         window.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -56,6 +58,7 @@ public class GameServer {
         window.setVisible(true);
     }
 
+    // 지정한 주소에서 접속 대기 스레드와 게임 타이머 시작
     private void startServer(String bindAddress) throws IOException {
         socket = new ServerSocket(PORT, 50, InetAddress.getByName(bindAddress));
         timer = new Timer(10, event -> {
@@ -71,6 +74,7 @@ public class GameServer {
         append("접속 대기 중 (" + bindAddress + ":" + PORT + ")");
     }
 
+    // 현재 경기 정보를 하나의 /STATE 메시지로 구성해 전송 요청
     private void sendState() {
         if (userVec.isEmpty() && gameLogic.getWinnerId() == 0) {
             return;
@@ -98,6 +102,7 @@ public class GameServer {
         WriteAll(msg.toString());
     }
     
+    // 다음 경기를 위해 게임 상태와 종료 기록을 초기화하고 타이머 재시작
     private void resetGame() {
         gameLogic = new GameLogic();
 
@@ -110,7 +115,7 @@ public class GameServer {
         append("플레이어 접속 대기 중");
     }
 
-    // 소속, x, y, 체력, 상태, 유닛 번호, 마지막 공격 시각, 종류
+    // GameClient가 읽는 필드 순서에 맞춰 유닛 정보를 메시지에 추가
     private void appendUnits(StringBuilder msg, int owner, List<Unit> units) {
         for (Unit unit : units) {
             msg.append(' ').append(owner).append(',').append(unit.x).append(',')
@@ -120,6 +125,7 @@ public class GameServer {
         }
     }
 
+    // 각 접속자의 전송 대기열에 최신 상태를 넣고 경기 종료 시 결과도 추가
     private void WriteAll(String msg) {
         synchronized (userVec) {
             if (gameLogic.getWinnerId() != 0) {
@@ -128,7 +134,7 @@ public class GameServer {
                 gameOverMessage = winnerId == GameLogic.DRAW ? "/GAME_OVER DRAW" : "/GAME_OVER " + winnerId;
             }
             for (UserService user : userVec) {
-                // 전송이 느린 클라이언트에는 가장 최근 화면만 대기
+                // 전송이 밀리면 이전 상태를 최신 상태로 교체
                 user.states.poll();
                 user.states.offer(msg);
                 if (gameOverMessage != null) {
@@ -138,15 +144,15 @@ public class GameServer {
         }
     }
 
-    // 새 클라이언트의 접속을 기다리는 스레드
     class AcceptServer extends Thread {
+        // 새 접속자에게 번호를 배정하고 두 명이 모이면 경기 시작
         @Override
         public void run() {
             while (true) {
                 try {
                     Socket client = socket.accept();
                     UserService user = new UserService(client);
-                    // 퇴장한 사람이 있으면 비어 있는 번호부터 배정
+                    // 번호를 배정하는 동안 다른 스레드가 접속자 목록을 변경하지 못하도록 보호
                     synchronized (userVec) {
                         int index = 0;
                         while (index < userVec.size() && userVec.get(index).playerId == index + 1) {
@@ -176,24 +182,26 @@ public class GameServer {
         }
     }
 
-    // 접속한 클라이언트 한 명과 통신하는 스레드
+    // 접속자마다 요청 수신과 상태 전송을 별도 스레드에서 처리
     class UserService extends Thread {
         private Socket clientSocket;
         private int playerId;
-        private DataOutputStream dos;
-        // 마지막 화면과 승자 알림이 순서대로 들어갈 공간을 둔다.
+        private DataOutputStream dos; // 해당 접속자에게 서버 메시지 전송
+        // 마지막 경기 상태와 종료 알림을 순서대로 담을 두 칸 확보
         private final ArrayBlockingQueue<String> states = new ArrayBlockingQueue<>(2);
 
+        // 접속자와 통신할 소켓 저장
         public UserService(Socket clientSocket) {
             this.clientSocket = clientSocket;
         }
 
+        // 대기열에서 메시지를 순서대로 꺼내 해당 접속자에게 전송
         private void sendStates() {
             try (Socket client = clientSocket) {
                 while (true) {
                     String msg = states.take();
-                    // writeUTF 한 번에 보낼 수 있는 크기를 넘으면 나눠 보낸다.
-                    int start = 0;
+                    // writeUTF의 크기 제한을 피하려고 긴 메시지를 분할하고 마지막 조각 전까지만 /MORE 표시
+                    int start = 0; // 분할 전송에서 다음 조각의 시작 위치 기록
                     while (msg.length() - start > 60000) {
                         dos.writeUTF("/MORE " + msg.substring(start, start + 60000));
                         start += 60000;
@@ -203,14 +211,16 @@ public class GameServer {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (IOException e) {
-                // 소켓이 닫히면 수신 스레드에서도 퇴장 처리한다.
+                // 소켓이 닫히면 수신 스레드에서 퇴장 처리
             }
         }
 
+        // 플레이어 번호를 알리고 소환 및 강화 요청을 처리한 뒤 연결 종료 시 퇴장 처리
         @Override
         public void run() {
             Thread sender = new Thread(this::sendStates);
             try (Socket client = clientSocket) {
+                // 해당 접속자의 요청 수신
                 DataInputStream dis = new DataInputStream(client.getInputStream());
                 dos = new DataOutputStream(client.getOutputStream());
                 dos.writeUTF("/JOIN_OK " + playerId);
@@ -226,7 +236,7 @@ public class GameServer {
                         case "/SPAWN 4":
                             if (playerId == 1 || playerId == 2) {
                                 int type = Integer.parseInt(msg.split(" ")[1]);
-                                // 타이머와 같은 스레드에서 유닛 목록을 변경한다.
+                                // 이동 중에 유닛 목록이 바뀌지 않도록 게임 타이머와 같은 스레드에서 소환 처리
                                 SwingUtilities.invokeLater(() -> {
                                     if (gameLogic.getWinnerId() != 0) return;
                                     if (gameLogic.spawn(playerId, type)) {
@@ -251,7 +261,7 @@ public class GameServer {
                     }
                 }
             } catch (IOException e) {
-                // 게임 창을 닫아도 readUTF()에서 예외가 발생한다.
+                // 게임 창을 닫아도 readUTF()에서 예외가 발생하므로 퇴장 절차로 이동
             } finally {
                 sender.interrupt();
 
@@ -260,6 +270,7 @@ public class GameServer {
                         userVec.remove(this);
                         append("플레이어 " + playerId + " 퇴장");
 
+                        // 접속자가 없으면 초기화하고 경기 중 플레이어가 나가면 기권으로 처리
                         if (userVec.isEmpty()) {
                             resetGame();
                         } else {
@@ -270,6 +281,8 @@ public class GameServer {
             }
         }
     }
+
+    // 실행 환경에 따라 서버 창이나 콘솔에 로그 출력
     private void append(String message) {
         if (log == null) {
             System.out.println(message);
@@ -281,6 +294,7 @@ public class GameServer {
         });
     }
 
+    // 실행 옵션과 화면 사용 가능 여부에 따라 서버 실행 방식 결정
     public static void main(String[] args) throws IOException {
         GameServer server = new GameServer();
         if (args.length == 1 && args[0].equals("--aws")) {

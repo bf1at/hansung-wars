@@ -13,12 +13,6 @@ import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JPanel;
 
-/**
- * Main menu based on the supplied 1536 x 1024 prototype image.
- * The background already contains the title and all button graphics.
- * Transparent Swing buttons are placed over those graphics for interaction.
- * This class owns no game rules or network logic.
- */
 public class MainMenuPanel extends JPanel {
     private static final long serialVersionUID = 1L;
     private static final int WIDTH = 900;
@@ -26,6 +20,7 @@ public class MainMenuPanel extends JPanel {
 
     private final Image background;
 
+    // 메인 메뉴 이미지를 배치하고 게임 시작과 종료 동작 연결
     public MainMenuPanel(Runnable onStartGame) {
         setLayout(null);
         setPreferredSize(new Dimension(WIDTH, HEIGHT));
@@ -38,27 +33,24 @@ public class MainMenuPanel extends JPanel {
         }
         background = new ImageIcon(url).getImage();
 
-        // The positions are mapped from the user's 1536x1024 prototype onto 900x600.
-        // '게임 시작' -> opens the existing local GamePanel (temporary single-player test).
         addHotspot(299, 265, 306, 60, onStartGame);
 
-        // '멀티플레이' -> visual placeholder; team will connect the server later.
+        // 멀티플레이와 설정은 별도 동작이 없으며 게임 시작 버튼으로 서버에 접속
         addHotspot(299, 335, 306, 60, null);
 
-        // '설정' -> visual placeholder by design.
         addHotspot(299, 405, 306, 60, null);
 
-        // '게임 종료' -> closes the program.
         addHotspot(299, 474, 306, 60, () -> System.exit(0));
     }
 
+    // 배경에 그려진 버튼 위치에 투명한 클릭 영역 생성
     private void addHotspot(int x, int y, int width, int height, Runnable action) {
         JButton button = new JButton() {
             private static final long serialVersionUID = 1L;
 
+            // 마우스를 올리거나 누른 영역만 강조
             @Override
             protected void paintComponent(Graphics graphics) {
-                // The art is already on the background. Draw only a subtle highlight.
                 Graphics2D g = (Graphics2D) graphics.create();
                 g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
                         RenderingHints.VALUE_ANTIALIAS_ON);
@@ -84,6 +76,7 @@ public class MainMenuPanel extends JPanel {
         add(button);
     }
 
+    // 창에 맞춰 메인 메뉴 배경 이미지 표시
     @Override
     protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
